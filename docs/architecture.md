@@ -951,3 +951,5 @@ Reference stores (`analytic_reference.py`, old status kept in `outputs/reference
 | FC + FCD, both | 1.535 / 1.498 / 1.313 | 0.460 / 0.474 / 0.517 | 0.111 / 0.109 / 0.100 | 0.105 / 0.104 / 0.099 |
 
 The patched features help a little (total −0.01 to −0.03); leaving out the 3.4% step artefacts lowers the MSE total by 8–12% for every run: they are among the hardest rows, as targets the integrator rather than the model produced. The runs were trained with them; whether training without them helps is a retraining question.
+
+Leaving out step artefacts, 20,000 test rows (`reference_variants_noartefact.npz`): 2.3% of the remaining rows, 4.3% of their coupled rows (183), have no analytic answer. Coupled rows with an answer / without one, FC + FCD in the heads: recall 0.94 / 0.54, 1 − r 0.097 / 0.703, KS 0.099 / 0.612 (baseline: 0.73 / 0.47, 0.211 / 0.727, 0.375 / 0.705). Random draws of the cards without step artefacts, FC + FCD in the heads: coupled recall MFM 0.84, FIC 0.91, Hopf 1.00; KS 0.07, 0.07, 0.14; Hopf's uncoupled draws called coupled 0.19.
