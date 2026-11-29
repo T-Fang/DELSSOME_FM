@@ -36,7 +36,8 @@ whose packed status is stable, `regional_models` recomputes the linearisation an
                                    transforms them as the target); NaN unless stable
 
 in chunks under <store>/analytic_regional/<split>/; `pack_regional` writes the array and
-analytic_regional_summary.json (how many stable rows were recomputed as stable).
+analytic_regional_summary.json (how many stable rows were recomputed as stable; a row whose
+recomputed variance is no longer positive, a borderline "no_variance" row, gets NaN).
 """
 
 from __future__ import annotations
@@ -91,10 +92,20 @@ def regional_models(corpus_cfg: CorpusConfig, sim_cfg: SimConfig, store_dir: Pat
            REGIONAL: np.full((len(rows), n_regions, 6), np.nan, np.float32)}
     for k, linear, x0, theta, psi, sc, _ in draws:
         lin = linear.linearise(x0, theta, psi, sc, sim_cfg.dt)
-        out["regional_status"][k] = STATUS_CODE[lin.status]
-        if lin.status == "stable":
+        status = _status(lin)
+        out["regional_status"][k] = STATUS_CODE[status]
+        if status == "stable":
             out[REGIONAL][k] = regional_statistics(lin, linear.observed_mean(lin), sim_cfg)
     return out
+
+
+def _status(lin) -> str:
+    """The row's status: the linearisation's, or "no_variance" when it is stable but a
+    region's observed signal has no finite positive variance."""
+    if lin.status != "stable":
+        return lin.status
+    var = np.diag(lin.read @ lin.cov @ lin.read.T)
+    return "stable" if (np.isfinite(var).all() and (var > 0).all()) else "no_variance"
 
 
 def _store_draws(corpus_cfg: CorpusConfig, store_dir: Path, split: str, first: int, stop: int,
@@ -184,13 +195,10 @@ def analytic_single_model(root: Path, card: ModelCard, sim_cfg: SimConfig, seed:
 def _row(out: dict, k: int, linear: LinearModel, x0, theta, psi, sc, sim_cfg: SimConfig,
          seed: list[int], n_surrogates: int) -> None:
     lin = linear.linearise(x0, theta, psi, sc, sim_cfg.dt)
-    out["analytic_status"][k] = STATUS_CODE[lin.status]
+    status = _status(lin)
+    out["analytic_status"][k] = STATUS_CODE[status]
     out["analytic_decay"][k] = lin.decay
-    if lin.status != "stable":
-        return
-    cov = lin.read @ lin.cov @ lin.read.T
-    if not (np.isfinite(np.diag(cov)).all() and (np.diag(cov) > 0).all()):
-        out["analytic_status"][k] = STATUS_CODE["no_variance"]
+    if status != "stable":
         return
     out["analytic_pairwise"][k] = np.asarray(
         stable_arctanh(jnp.asarray(analytic_fc(lin), jnp.float32)))

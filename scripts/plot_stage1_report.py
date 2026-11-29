@@ -59,6 +59,7 @@ plt.rcParams.update({"font.family": "sans-serif", "font.size": 10, "axes.edgecol
                      "axes.titlecolor": INK, "figure.facecolor": SURFACE,
                      "axes.facecolor": SURFACE, "savefig.facecolor": SURFACE})
 FCD_LEVELS = np.linspace(-0.98, 1.0, 100)       # summary.fcd_levels with stride 100
+PREDICTION = {"label": "stage-1 prediction"}     # legend name of the prediction (--prediction-label)
 FC_CMAP = "turbo"     # FC matrices: blue (low) to red (high), rainbow-like (user, 2026-11-03)
 
 
@@ -450,7 +451,7 @@ def cost_terms_figure(d: dict, out: Path, model_label: str, note: str, split: st
         style(ax)
     axes[0].legend([plt.Rectangle((0, 0), 1, 1, fc=BLUE, alpha=0.35, ec=BLUE),
                     plt.Rectangle((0, 0), 1, 1, fc=MUTED, alpha=0.35, ec=MUTED)],
-                   ["stage-1 prediction", "training-average reference"], frameon=False,
+                   [PREDICTION["label"], "training-average reference"], frameon=False,
                    fontsize=9, loc="lower left")
     fig.suptitle(f"{model_label} vs numerical simulation, {SPLITS[split][0]}: the original "
                  "DELSSOME cost terms", x=0.01, ha="left", color=INK, fontsize=12)
@@ -598,7 +599,7 @@ def reference_cost_figure(r: dict, out: Path, model_label: str):
     """Per reference model: prediction vs simulation, the noise floor (simulation vs simulation)
     and the training average, on the model's fitted test sets."""
     terms = [("corr", "1 − r  (FC pattern)"), ("mean", "d = |Δ mean FC|"), ("ks", "KS (FCD CDF)")]
-    kinds = [("model", BLUE, "stage-1 prediction"), ("floor", AQUA, "noise floor (2nd simulation)"),
+    kinds = [("model", BLUE, PREDICTION["label"]), ("floor", AQUA, "noise floor (2nd simulation)"),
              ("reference", MUTED, "training-average reference")]
     rng = np.random.default_rng(0)
     fig, axes = plt.subplots(1, 3, figsize=(14, 4.4))
@@ -692,9 +693,12 @@ def main():
     p.add_argument("--scaling-runs", default=None, metavar="EXPERIMENT:N=RUN[,N=RUN...]",
                    help="draw scaling_curve.png; a run name ending in + is an extra run at "
                    "that size, e.g. stage1_sinh:10000=sinh_ptok_raw_m10k,300000=run_s400k+")
+    p.add_argument("--prediction-label", default="stage-1 prediction",
+                   help="legend name of the prediction, e.g. 'analytic only' for the baseline")
     p.add_argument("--mlflow", default="sqlite:////home/ftian/storage/projects/DELSSOME-FM/"
                    "outputs/mlflow/mlflow.db", help="tracking URI holding the runs' val metrics")
     args = p.parse_args()
+    PREDICTION["label"] = args.prediction_label
     out = args.data / "figures"
     out.mkdir(parents=True, exist_ok=True)
     # each figure is drawn when its data exists
