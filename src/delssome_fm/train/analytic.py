@@ -12,7 +12,7 @@ Per row of a store split:
                               surrogate series (summary.summarize on each); NaN unless status 0
 
 A row's parameters are the store's float32 theta and psi (what the simulator ran), its SC the
-model's group SC rescaled as the simulator sees it, and its start the model's resting state
+model's group SC rescaled as the simulator sees it, and its start the model's fixed point
 (sampler ModelSample.rest; zero without one). A surrogate's random numbers depend only on
 (corpus seed, split, model index, draw, surrogate number), so any chunking gives the same rows.
 

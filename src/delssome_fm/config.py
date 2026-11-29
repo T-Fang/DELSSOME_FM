@@ -85,7 +85,7 @@ class CorpusConfig:
     level_prior: str              # sinh policy, a draw's regional levels: "flat" (the full
                                   # range) or "nominal" (around the model's nominal values)
     noise_prior: str              # anchored only, a draw's sigma level: "flat" (the full range)
-                                  # or "rest" (relative to the model's resting state)
+                                  # or "rest" (relative to the model's fixed point)
     observable_rest: str          # anchored only: "free", or "bold" (the resting observable
                                   # stays in Balloon-Windkessel's range; sampler.py)
     ratio_prior: str              # anchored only: coupling ratios 10^U(-2, 1) ("full") or

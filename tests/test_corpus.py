@@ -329,7 +329,7 @@ def test_the_anchored_prior_reaches_the_corpus_draws(tmp_path):
 
 
 def test_rest_noise_and_bold_rest_need_the_anchored_prior(tmp_path):
-    """noise_prior rest: a draw's sigma follows the model's resting state and nothing else of
+    """noise_prior rest: a draw's sigma follows the model's fixed point and nothing else of
     the draw changes; both options raise without the anchored prior."""
     from dataclasses import replace
     from delssome_fm.sim.corpus import _DRAW, base_level_spread, draws, model_sample

@@ -1,6 +1,6 @@
 # Third pilot of the value prior (generation.md §14), arm "anchored": the anchored prior
 # (spec/anchor.py): each model's fixed point is drawn first, and gamma, w, I and the gains
-# are solved for it; simulations start at the resting state.
+# are solved for it; simulations start at the fixed point.
 # A draw's regional levels are drawn over the full range, as in every corpus so far.
 # Otherwise as corpus_floor_relgain_pilot.yaml, with the same seed and floor: candidate i has
 # the same SC group and noise. Every field is required.
@@ -24,7 +24,7 @@ rate_floor: 0.1               # 1/s: time constants <= 10 s, 14 of them in the 1
 gain_prior: anchored          # solved with the fixed point: the coupling ratio is the effective loop there
 term_prior: anchored          # fixed point drawn first; gamma, w, I solved (spec/anchor.py)
 level_prior: flat             # a draw's regional levels over the full range
-noise_prior: flat             # sigma's level over the full range (rest: relative to the resting state)
+noise_prior: flat             # sigma's level over the full range (rest: relative to the fixed point)
 observable_rest: free         # no condition on the resting observable (bold: inside Balloon-Windkessel's range)
 ratio_prior: full             # coupling ratios 10^U(-2, 1) (upper: 10^U(-1, 1), anchored only)
 output_dir: /home/ftian/storage/projects/DELSSOME-FM/outputs/corpus_anchored_pilot

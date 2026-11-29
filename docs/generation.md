@@ -646,7 +646,7 @@ Approved by the project lead as two arms, both with the 0.1 s⁻¹ floor and the
 - **What blocks the loop is the operating point, not the size of the coefficients.** Among usable draws of one-variable models observed directly whose loop ratio is at least 1 (arm A; arm B in brackets): $\gamma < 0$ in 55% (61%); otherwise the gate is below 0.1 at the mean state in 26% (16%), a state-dependent gate at a state near zero; otherwise the transfer's slope is below 0.05 in 12% (16%), saturated, often by the coupling input itself. 8% (6%) remain, and 12% (10%) of those are coupled.
 - **Where the loop can act, it couples.** Diffusive input channels with $\gamma > 0$, a loop ratio of at least 3 and a gate of 1 or $1 - x$: 31% of usable draws coupled in arm A (27% in arm B). With an effective loop of at least 3 (as defined above): 40% (45%), which 1.8% (1.6%) of the draws reach.
 
-**Status.** The floor with the loop gain (arm A) is the best prior tested: no coupling without coupling, coupling at every rate, and 57 times more coupled draws through the input in fast models than the baseline. Coupling through the input stays rare (3.9%). It needs the sign, the gate and the transfer to line up at the state the model settles in, which no prior on independent coefficients gives. A rule that fixes the operating point first (draw the resting state and the transfer's input, solve $\beta$ and $I$ for them, as FIC's feedback inhibition does for one parameter) is proposed, not decided.
+**Status.** The floor with the loop gain (arm A) is the best prior tested: no coupling without coupling, coupling at every rate, and 57 times more coupled draws through the input in fast models than the baseline. Coupling through the input stays rare (3.9%). It needs the sign, the gate and the transfer to line up at the state the model settles in, which no prior on independent coefficients gives. A rule that fixes the operating point first (draw the fixed point and the transfer's input, solve $\beta$ and $I$ for them, as FIC's feedback inhibition does for one parameter) is proposed, not decided.
 
 ---
 
@@ -660,7 +660,7 @@ The fixed point is that of one region whose neighbours rest at the same state, w
 
 | step | rule |
 |---|---|
-| resting state | $x^*_v = \pm 10^{\mathcal{U}(-2, 1)}$; $\mathcal{U}(0.05, 0.95)$ under the gate $1 - x^v$ |
+| fixed point | $x^*_v = \pm 10^{\mathcal{U}(-2, 1)}$; $\mathcal{U}(0.05, 0.95)$ under the gate $1 - x^v$ |
 | transfer input | $u^*_v$: logistic $\mathcal{U}(-3, 3)$, Wong–Wang $\mathcal{U}(-3, 5)$, identity $\pm 10^{\mathcal{U}(-1, 1)}$ |
 | weights | $w_{vu} = c_{vu} / x^{*u}$, with $c_{vu}$ the weight's contribution to $u^*_v$, $\lvert c\rvert = 10^{\mathcal{U}(-2, 1)}$ |
 | $\gamma_v$ | solved from the balance $0 = -\sum_u L_{vu} x^{*u} + \beta_v + \gamma_v g_v \Phi_v + D_v$ |
@@ -678,7 +678,7 @@ The fixed point is that of one region whose neighbours rest at the same state, w
 
 - **A transfer input fed only by a channel also gets the self weight** (it could not be placed otherwise). The free slots are then chosen among one more candidate: 1,877 of train candidates 0–1,999 keep the first pilot's parameter list.
 - **A model's gains are constants again** (the 2026-11-04 definition), solved with its fixed point.
-- **A simulation starts at the resting state**, $x_0 = x^*(1 + \mathcal{U}(-0.1, 0.1))$, not around zero.
+- **A simulation starts at the fixed point**, $x_0 = x^*(1 + \mathcal{U}(-0.1, 0.1))$, not around zero.
 - **Optional, `level_prior: nominal`:** a draw's level of a regional parameter is its slot's nominal value times $10^{\mathcal{U}(-0.5, 0.5)}$, with the nominal sign, instead of the full range ($\sigma$ keeps the full range). The fixed point is a property of the nominal values, so it holds only for draws that stay near them.
 
 Of 2,000 candidates, 1,242 are anchored at a stable point, 719 are solved without one (mostly a drawn rate above 1,000 s⁻¹, which no fixed point changes) and 39 cannot be solved (they keep their drawn coefficients and the loop gain of §13).
@@ -741,13 +741,13 @@ Two arms on train candidates 0–1,999, 100 draws, as the earlier pilots: `corpu
 
 **What still holds the prior back.**
 
-- **Noise is drawn without regard to the resting state.** $\sigma$ keeps the full range, so the noise's stationary SD ($\sigma s/\sqrt{2L_{vv}}$) exceeds $\lvert x^*\rvert$ in 45% of draws. With levels around nominal, 24% of draws of anchored models diverge when that SD is below 10% of $\lvert x^*\rvert$, 56% at 1–10 times, 80% above 1,000 times; among models designed to couple the coupled share falls from 41% to 27%.
+- **Noise is drawn without regard to the fixed point.** $\sigma$ keeps the full range, so the noise's stationary SD ($\sigma s/\sqrt{2L_{vv}}$) exceeds $\lvert x^*\rvert$ in 45% of draws. With levels around nominal, 24% of draws of anchored models diverge when that SD is below 10% of $\lvert x^*\rvert$, 56% at 1–10 times, 80% above 1,000 times; among models designed to couple the coupled share falls from 41% to 27%.
 - **Balloon–Windkessel does not accept every resting observable.** Its resting flow is $1 + o^*/0.41$, negative for $o^* < -0.41$: 137 of 635 anchored candidates observed through it, of which 3–4% pass the screen (levels around nominal). Overall 35% of anchored candidates observed through Balloon–Windkessel pass the screen against 54% observed directly, and 58% against 40% of their draws diverge.
 - **The simulation rarely stays at the designed point.** One-variable models observed directly: the regional mean is within 20% of $x^*$ in 21% of usable draws with levels around nominal and 7% with full-range levels (74% at nominal values in the local check).
 - **Most models are not meant to couple.** 28% of anchored one-channel models are designed to couple; 13% have a negative loop and 33% a ratio below 0.1.
 - **Coupling stays weak** where levels are held near nominal (median mean FC 0.14; 16% of usable draws above 0.2 even at a ratio of 3 or more).
 
-**Status.** The anchored prior with levels around nominal is the best prior tested for coupling through the transfer input: 11.9% of usable draws (first pilot 1.0%, loop gain 3.9%), 18% in fast models (0.5%, 5.3%), and the share is set by a design variable, the ratio. Not decided: which arm to adopt, whether to draw the noise relative to the resting state, and whether to restrict the resting observable under Balloon–Windkessel.
+**Status.** The anchored prior with levels around nominal is the best prior tested for coupling through the transfer input: 11.9% of usable draws (first pilot 1.0%, loop gain 3.9%), 18% in fast models (0.5%, 5.3%), and the share is set by a design variable, the ratio. Not decided: which arm to adopt, whether to draw the noise relative to the fixed point, and whether to restrict the resting observable under Balloon–Windkessel.
 
 ### Two further options (2026-11-11; implemented, local check only)
 
@@ -755,7 +755,7 @@ The project lead agreed to implement the answers to the first two problems as op
 
 | option | rule |
 |---|---|
-| `noise_prior: rest` | A draw's $\sigma$ level is $\sigma_0 \cdot 10^{\mathcal{U}(-3, 0)}$, with $\sigma_0 = \min_v \lvert x^*_v\rvert\sqrt{2 r_v}$ over the noisy variables: the level at which the stationary SD of the most sensitive variable equals its resting magnitude. The noise SD is then 0.1% to 100% of the resting state in every draw. Regional spread as before. A model without a resting state or with $\sigma_0 = 0$ keeps the full range (83 of 2,000 candidates). |
+| `noise_prior: rest` | A draw's $\sigma$ level is $\sigma_0 \cdot 10^{\mathcal{U}(-3, 0)}$, with $\sigma_0 = \min_v \lvert x^*_v\rvert\sqrt{2 r_v}$ over the noisy variables: the level at which the stationary SD of the most sensitive variable equals its resting magnitude. The noise SD is then 0.1% to 100% of the fixed point in every draw. Regional spread as before. A model without a fixed point or with $\sigma_0 = 0$ keeps the full range (83 of 2,000 candidates). |
 | `observable_rest: bold` | Under Balloon–Windkessel the resting observable must leave the resting flow $1 + o^*/0.41$ at 0.5 or more ($o^* \ge -0.205$); otherwise a new fixed point is drawn, as after an unstable one. Models observed directly are untouched. |
 
 **Choices.**
@@ -806,7 +806,7 @@ Divergence falls by a third and the number of coupled draws nearly doubles; the 
 - **Zero-gain control.** 8 of 259 stay coupled: six in models with a slowest rate below 0.3 s⁻¹, and two faster models whose regions follow a common deterministic time course (mean FC 1.0 with and without gains; 0.16 with and 0.93 without). With little noise such a course is no longer masked. Small numbers; the synchronised share of usable draws is unchanged (0.3%).
 - **What is left of divergence** (draws of anchored valid models, 34% diverged): it rises with the largest regional spread of a parameter, 18% below a spread of 0.25 and 41% above 0.75, and with the noise fraction, 26% at 0.1–1% and 41% at 10–100%; hardly with the level shift (30% below 0.1 decades, 36% above 0.4). Draws with a spread below 0.25 and a shift below 0.2 decades still diverge in 20%.
 
-**Status.** The anchored prior with levels around nominal, noise relative to the resting state and the Balloon–Windkessel range is the best prior tested. Not decided: adopting it for a full corpus, the ratio prior (two thirds of models are designed not to couple), and whether the regional spread, now the largest cause of divergence, stays at $\mathcal{U}(0, 1)$.
+**Status.** The anchored prior with levels around nominal, noise relative to the fixed point and the Balloon–Windkessel range is the best prior tested. Not decided: adopting it for a full corpus, the ratio prior (two thirds of models are designed not to couple), and whether the regional spread, now the largest cause of divergence, stays at $\mathcal{U}(0, 1)$.
 
 ### The full corpus (decided 2026-11-11, project lead)
 

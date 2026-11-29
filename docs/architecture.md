@@ -743,7 +743,7 @@ Median mean FC of the fitted sets when one input is scaled (simulation; the anal
 | FIC, w_EE | | 0.045 | 0.083 | 0.473 | 0.157 | 0.087 | |
 | Hopf, gain g | ×0.5: 0.131 | | | 0.299 | | | ×2: 0.643 |
 
-- **MFM** is fitted just below an instability of its resting state: 5% more or less gain halves the FC or worse. In the network's input (asinh(x / 10⁻⁴) / 19.1) a 5% change is 0.0026 on a scale of about ±1.
+- **MFM** is fitted just below an instability of its fixed point: 5% more or less gain halves the FC or worse. In the network's input (asinh(x / 10⁻⁴) / 19.1) a 5% change is 0.0026 on a scale of about ±1.
 - **FIC** is coupled only where each region's w_IE balances its w_EE, w_EI and its SC row: a 2% change of w_EE alone takes the FC from 0.47 to 0.08–0.16. With w_IE re-solved for each gain (the model's own parametrisation) the analytic FC varies smoothly with G (0.19, 0.39, 0.53, 0.65, 0.67 at ×0.7, ×0.9, ×1, ×1.1, ×1.2). The network reads w_IE as a free regional map, in which the fitted sets are a thin surface that independent regional draws never reach (§7.8).
 - **Hopf** is not on a ridge: its FC varies smoothly with g, a and ω.
 - **Both networks are flat across MFM's and FIC's sweeps** (predicted mean FC 0.007–0.017 and 0.000). On Hopf the fixed-gain network follows the gain (0.21 → 0.55 from ×0.5 to ×2; simulation 0.13 → 0.64) and the anchored one is flat at 0.007.
@@ -797,9 +797,9 @@ Decided by the project lead: give the network the analytic FC as an input, and t
 |---|---|---|
 | stable | 92.0% | 19% |
 | unstable under the map | 6.0% | 32% |
-| no resting state found | 2.0% | 25% |
+| no fixed point found | 2.0% | 25% |
 
-(With the fallback added after the first pilot: where the implicit search finds no resting state, or one the map leaves, the noise-free map itself is run for 300 s and polished. Without it: 89.3 / 6.7 / 4.0%.)
+(With the fallback added after the first pilot: where the implicit search finds no fixed point, or one the map leaves, the noise-free map itself is run for 300 s and polished. Without it: 89.3 / 6.7 / 4.0%.)
 
 | stable rows | analytic | network |
 |---|---|---|
@@ -813,7 +813,7 @@ Decided by the project lead: give the network the analytic FC as an input, and t
 - **A property of the corpus found on the way.** 4.7% of the rows are stable in continuous time but not under the 1-ms Euler step: two thirds of them have a mode faster than 2,000/s, Euler's limit at this step (the anchored prior caps rates at 1,000/s at nominal values, and a draw moves the levels by up to half a decade); the rest have fast oscillating modes. These simulations did not diverge, so what they show is partly the integrator.
 - **Cost.** 0.12 CPU-s per row for the linearisation and FC, 0.13 for each surrogate with its FCD (0.02–0.37 and 0.08–0.25 by model size): 0.25 with one surrogate, 0.57 with four. For the anchored store's 7.4 M rows: about 250 CPU-h for FC alone, 510 with one surrogate, 1,170 with four.
 
-**What the draws without an answer do** (the noise-free map run for 300 s from the simulation's start, first pilot's 505 such rows = 10.7%): 3.6% of all rows oscillate on their own (median period 15 ms); 2.8% flip sign every step, an artefact of the 1-ms step; 3.3% settle at a resting state the implicit search had missed (what the fallback now recovers); 0.6% are still drifting after 300 s; 0.5% diverge without noise. The grammar allows a growth-sign $L$ diagonal (probability 0.2 per variable): rows of models with one are without an answer in 20% of cases against 10%, but they are 7% of the rows, so most such draws have leaks only and lose their resting state through the nonlinear term, the coupling or the time step.
+**What the draws without an answer do** (the noise-free map run for 300 s from the simulation's start, first pilot's 505 such rows = 10.7%): 3.6% of all rows oscillate on their own (median period 15 ms); 2.8% flip sign every step, an artefact of the 1-ms step; 3.3% settle at a fixed point the implicit search had missed (what the fallback now recovers); 0.6% are still drifting after 300 s; 0.5% diverge without noise. The grammar allows a growth-sign $L$ diagonal (probability 0.2 per variable): rows of models with one are without an answer in 20% of cases against 10%, but they are 7% of the rows, so most such draws have leaks only and lose their fixed point through the nonlinear term, the coupling or the time step.
 
 **Which corpus.** The same pilot on 600 random test models of the fixed-gain corpus (4,643 rows), with the fallback:
 
@@ -901,13 +901,13 @@ Coupled recall on random draws of the cards (baseline → FC + FCD in the heads)
 | without: baseline | 0.43 | 0.678 | 0.136 | 0.810 |
 | without: FC + FCD, heads | 0.50 | 0.709 | 0.135 | 0.692 |
 
-The gain is where the linearisation applies; the draws it does not cover (unstable under the map, no resting state) are predicted as badly as before, and with tokens more of their uncoupled draws are called coupled (0.06 → 0.11–0.20).
+The gain is where the linearisation applies; the draws it does not cover (unstable under the map, no fixed point) are predicted as badly as before, and with tokens more of their uncoupled draws are called coupled (0.06 → 0.11–0.20).
 
 **An evaluation error found and fixed on the way.** The analytic FC was z-scored with the statistics of the store being read. The reference stores carry another corpus's statistics, so the first evaluation fed the network the analytic FC in other units and under-predicted its level (MFM mean FC 0.04 against 0.27 analytic and 0.28 simulated; d 0.24). `TrainingStore(analytic_norm=...)` now takes the statistics of the store the model was trained on (`Stage1Module.pairwise_norm`). The synthetic numbers were not affected.
 
 **Report files** (2026-11-17): `outputs/report_anchored/comparison_table.md` (all runs of the anchored corpus, `comparison_table.py --runs anchored`); per run `outputs/report_sinh/anch_anf*/figures`; learning curves `outputs/report_anchored/figures/learning_curves_analytic.png`. In the curves the coupled 1 − r and d of the analytic runs are flat from the first validation: the analytic FC passes through from the start, and what training adds is the FCD (FC-only tokens) and the regional statistics.
 
-**The draws without an analytic answer** (6.8% of the test rows). They are not worse fits to the empirical data than the others: of the 1% of 200,000 test rows with the lowest cost against their group's empirical FC and FCD, 6.3% have no analytic answer (5% best: 6.3%; 0.1% best: 10.5%, 21 rows). What the noise-free map does for 600 of them, run for 300 s: 40% oscillate on their own (median period 21 ms), 29% flip sign every step (the integrator), 20% settle at a resting state the tool does not report, 9% are still drifting, 3% diverge. The 633 such rows among the best-fitting 5% have the same composition.
+**The draws without an analytic answer** (6.8% of the test rows). They are not worse fits to the empirical data than the others: of the 1% of 200,000 test rows with the lowest cost against their group's empirical FC and FCD, 6.3% have no analytic answer (5% best: 6.3%; 0.1% best: 10.5%, 21 rows). What the noise-free map does for 600 of them, run for 300 s: 40% oscillate on their own (median period 21 ms), 29% flip sign every step (the integrator), 20% settle at a fixed point the tool does not report, 9% are still drifting, 3% diverge. The 633 such rows among the best-fitting 5% have the same composition.
 
 ### 7.17 Draws without an analytic answer: the working policy, two fixes, and step artefacts (2026-11-17)
 
@@ -917,7 +917,7 @@ The gain is where the linearisation applies; the draws it does not cover (unstab
 
 - **Flips every step** (29% of them): 94% are stable in continuous time at the fixed point; their fastest mode decays faster than Euler's limit $2/dt$ = 2,000/s (median −2,434/s), so the map alternates.
 - **Oscillates on its own** (40%): 70% of those with a fixed point are stable in continuous time; the step undamps a damped oscillation (median Re λ −131/s, |Im λ| 623 rad/s, period 12 ms) or alternates as above. The remaining 30% oscillate in the model itself (median Re λ +5/s, period 300 ms).
-- **Settles at a resting state the tool missed** (20%): autodiff's Jacobian there is not finite (14 of 15 checked): a saturated logistic or Wong-Wang evaluates inf × 0 in the chain rule, while the drift and its finite differences are finite.
+- **Settles at a fixed point the tool missed** (20%): autodiff's Jacobian there is not finite (14 of 15 checked): a saturated logistic or Wong-Wang evaluates inf × 0 in the chain rule, while the drift and its finite differences are finite.
 
 The observed signal of a step artefact can look ordinary (the BOLD filter averages the alternation away), but it is the integrator's, not the model's.
 

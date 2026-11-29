@@ -66,7 +66,7 @@ _LOG_1M_RHO = float(jnp.log1p(-RHO))
 
 
 def bw_initial(n_regions: int, dtype: Any = jnp.float32) -> Array:
-    """returns: (N, 4) the resting state, all deviations zero."""
+    """returns: (N, 4) the haemodynamic fixed point at zero input: all deviations zero."""
     return jnp.zeros((n_regions, N_HEMO), dtype=dtype)
 
 

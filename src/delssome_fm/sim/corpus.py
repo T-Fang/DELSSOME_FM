@@ -31,11 +31,11 @@ nonlinear terms.
 
 The anchored prior (`term_prior: anchored`, third pilot; spec/anchor.py) needs `gain_prior:
 anchored` and `gain_scope: model`: the gains are the model's, solved with its fixed point
-(`model_gains`). A simulation then starts at the resting state, x0 = x* (1 + U(-s, s)), s =
+(`model_gains`). A simulation then starts at the fixed point, x0 = x* (1 + U(-s, s)), s =
 initial_state_scale, instead of U(-s, s) around zero (the same random numbers). `level_prior:
 nominal` draws each regional parameter's level around its slot's nominal value
 (sampler.draw_level_spread) instead of over the full range. `noise_prior: rest` draws sigma's
-level relative to the model's resting state (`ModelSample.noise_level`; a model without one
+level relative to the model's fixed point (`ModelSample.noise_level`; a model without one
 keeps the full range), and `observable_rest: bold` keeps the resting observable in
 Balloon-Windkessel's range (sampler.sample_model). `ratio_prior: upper` draws the coupling
 ratios from 0.1-10 instead of 0.01-10. All three exist under the anchored prior only.
@@ -145,7 +145,7 @@ def card_for(cfg: CorpusConfig, split: str, index: int) -> ModelCard:
 
 
 def model_sample(cfg: CorpusConfig, split: str, index: int) -> ModelSample:
-    """The model's card, nominal levels and, under the anchored prior, resting state and
+    """The model's card, nominal levels and, under the anchored prior, fixed point and
     gains (sampler.sample_model). Raises on an inconsistent prior."""
     if cfg.level_prior not in LEVEL_PRIORS:
         raise ValueError(f"level_prior must be one of {LEVEL_PRIORS}, found {cfg.level_prior!r}")
@@ -197,7 +197,7 @@ def draws(cfg: CorpusConfig, card: ModelCard, split: str, index: int, tag: int, 
     if cfg.gain_scope not in GAIN_SCOPES:
         raise ValueError(f"gain_scope must be one of {GAIN_SCOPES}, found {cfg.gain_scope!r}")
     # the model's own sample is needed (and the card must be its card) only where the prior
-    # uses more than the card: its resting state, gains or nominal levels
+    # uses more than the card: its fixed point, gains or nominal levels
     nominal = rest = sigma = None
     if cfg.term_prior == "anchored" or cfg.level_prior != "flat":
         sample = model_sample(cfg, split, index)

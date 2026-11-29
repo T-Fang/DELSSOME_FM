@@ -144,12 +144,12 @@ def test_fallback_finds_the_state_the_map_settles_at(monkeypatch):
         noise=(Coef(param="sigma"),), channels=(), observable=Observable(0, None, "direct"),
         parameters=(Parameter("sigma", "regional"),))
     model = LinearModel(compile_card(card))
-    search = model.resting_state
+    search = model.fixed_point
 
     def unstable_first(x0, theta, psi, sc, newton_only=False):
         return search(x0, theta, psi, sc, newton_only) if newton_only else np.zeros(N)
 
-    monkeypatch.setattr(model, "resting_state", unstable_first)
+    monkeypatch.setattr(model, "fixed_point", unstable_first)
     lin = model.linearise(np.full((N, 1), 0.5), np.ones((N, 1)), np.zeros(0), np.zeros((N, N)), DT)
     assert lin.status == "stable"
     np.testing.assert_allclose(lin.rest, 1.0, atol=1e-9)

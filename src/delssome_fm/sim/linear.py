@@ -1,9 +1,9 @@
 """The linearised network (architecture.md §7.13): what a model's noise does around its
-resting state, without simulating it.
+fixed point, without simulating it.
 
 For one draw (theta, psi, SC):
 
-    1. resting state x*      the noise-free network's fixed point, reached from the simulation's
+    1. fixed point x*      of the noise-free network, reached from the simulation's
                              initial state by linearly implicit Euler steps of growing size,
                              then Newton steps. If that finds none, or one the simulator's map
                              leaves, the noise-free map itself is run for SETTLE_S from the
@@ -66,7 +66,7 @@ STATE_BOUND = 1e8
 class Linearised:
     """One draw's linearised network. Arrays are None unless status is "stable".
 
-    rest:   (N, V)   the resting state x*
+    rest:   (N, V)   the fixed point x*
     step:   (n, n)   M = I + dt A, n = N V (+ 4 N hemodynamic states)
     noise:  (n, m)   sqrt(dt) B, one column per noise input
     read:   (N, n)   the observed signal's gradient
@@ -148,7 +148,7 @@ class LinearModel:
                                                       sc)), J)
         return J
 
-    def resting_state(self, x0: np.ndarray, theta, psi, sc, newton_only: bool = False,
+    def fixed_point(self, x0: np.ndarray, theta, psi, sc, newton_only: bool = False,
                       ) -> np.ndarray | None:
         """x0 (N, V) -> x* (N V,) or None. newton_only: polish a state already near x*. Call
         inside jax.enable_x64."""
@@ -184,13 +184,13 @@ class LinearModel:
                              f"expected (N, {self.V}), (N, P), (N, N)")
         with jax.enable_x64(True):
             theta, psi, sc = (jnp.asarray(np.asarray(a, np.float64)) for a in (theta, psi, sc))
-            x = self.resting_state(x0, theta, psi, sc)
+            x = self.fixed_point(x0, theta, psi, sc)
             radius = None if x is None else self._radius(x, theta, psi, sc, dt)
             if radius is None or radius >= 1.0:          # the fallback: run the map itself
                 near = np.asarray(self._settle(jnp.asarray(np.asarray(x0, np.float64).reshape(-1)),
                                                theta, psi, sc, dt, steps=round(SETTLE_S / dt)))
                 bounded = np.isfinite(near).all() and np.abs(near).max() <= STATE_BOUND
-                settled = (self.resting_state(near, theta, psi, sc, newton_only=True)
+                settled = (self.fixed_point(near, theta, psi, sc, newton_only=True)
                            if bounded else None)
                 if settled is not None:
                     x, radius = settled, self._radius(settled, theta, psi, sc, dt)

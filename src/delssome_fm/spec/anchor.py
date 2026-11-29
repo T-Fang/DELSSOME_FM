@@ -52,7 +52,7 @@ term, gate weights, noise) keeps its drawn value.
 Status: "stable"; "unstable" (solved, but no stable point that `accept` takes in
 ANCHOR_ATTEMPTS: the last solution is kept); "unsolved" (no attempt could be solved: the
 draft keeps its drawn coefficients, gains follow the loop rule at nominal values, and there
-is no resting state).
+is no fixed point).
 
 Two further options (fourth pilot, generation.md §14; the third pilot's open problems):
 
@@ -190,7 +190,7 @@ def is_stable(d, rest: np.ndarray, row_sum: float) -> bool:
 
 
 def rest_inputs(d, rest: np.ndarray, row_sum: float) -> dict[int, float]:
-    """u*_v of each variable with a term, in the draft resting at `rest` (its neighbours
+    """u*_v of each variable with a term, in the draft at its fixed point `rest` (its neighbours
     too): weights, drive and the direct channels into u^v."""
     out = {}
     for v, t in enumerate(d.nonlinear):
@@ -208,7 +208,7 @@ def noise_level(d, rest: np.ndarray, row_sum: float) -> float | None:
     """The sigma at which the most sensitive noisy variable's stationary SD equals its
     resting magnitude: min over noisy v of |x*_v| sqrt(2 r_v) (module docstring; the sinh
     policy's noise scales are 1). None if no noisy variable gives a positive finite value
-    (a resting state or a rate of exactly zero)."""
+    (a fixed-point coordinate or a rate of exactly zero)."""
     rates = decay_rates(d, rest, rest_inputs(d, rest, row_sum))
     levels = [abs(rest[v]) * np.sqrt(2.0 * rates[v]) for v, s in enumerate(d.noise)
               if s is not None]

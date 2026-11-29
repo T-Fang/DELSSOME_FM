@@ -115,7 +115,7 @@ behaviour above, so existing corpora are reproduced unchanged:
                               were coupled (generation.md §14).
     noise level               `draw_level_spread(noise_level=...)`: sigma's level is
                               `ModelSample.noise_level` times 10^U(-3, 0) (NOISE_LOG10), so
-                              the noise's stationary SD is 0.1% to 100% of the resting state,
+                              the noise's stationary SD is 0.1% to 100% of |x*|,
                               instead of the full range.
 
 Changing the floor changes L, hence R1's rejections, hence the random numbers later slots
@@ -253,12 +253,12 @@ class ModelSample:
     nominal: np.ndarray           # (P,) the nominal value of each regional parameter's slot (a
                                   # rate for a free L diagonal; NaN for sigma)
     anchor: str                   # spec/anchor.py STATUSES; "none" unless term_prior "anchored"
-    rest: np.ndarray | None       # (V,) the resting state x*, when anchored and solved
+    rest: np.ndarray | None       # (V,) the fixed point x*, when anchored and solved
     gains: np.ndarray | None      # (K,) the model's coupling gains, when term_prior "anchored"
     ratios: np.ndarray | None     # (K,) each channel's effective loop at rest, signed (negative:
                                   # the channel inhibits its target), when anchored and solved
     noise_level: float | None = None   # the sigma at which the noise's stationary SD equals
-                                  # the resting state (anchor.noise_level), when anchored,
+                                  # the fixed point (anchor.noise_level), when anchored,
                                   # solved and defined
 
 
@@ -274,7 +274,7 @@ def sample_model(seed: int, stream: int, index: int, policy: str = "multiplier",
                  rate_floor: float = 0.0, term_prior: str = "flat",
                  observable_rest: str = "free", ratio_prior: str = "full") -> ModelSample:
     """`sample_card` with the model's nominal levels and, under the anchored prior, its
-    resting state, gains and noise level. observable_rest "bold" (anchored only): the
+    fixed point, gains and noise level. observable_rest "bold" (anchored only): the
     resting observable stays in Balloon-Windkessel's range; ratio_prior "upper" (anchored
     only): the coupling ratios are drawn from the upper two decades (module docstring)."""
     _check_prior(policy, rate_floor, term_prior=term_prior)

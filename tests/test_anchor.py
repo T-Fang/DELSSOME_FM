@@ -1,5 +1,5 @@
 """spec/anchor.py and the anchored prior of spec/sampler.py: a solved model rests at its
-resting state, there its coupling ratio is the effective loop, and nominal levels stay in
+fixed point, there its coupling ratio is the effective loop, and nominal levels stay in
 their window."""
 
 from types import SimpleNamespace
@@ -65,7 +65,7 @@ def test_most_models_are_anchored_at_a_stable_point_and_all_compile():
         assert np.isfinite(m.gains).all()
 
 
-def test_an_anchored_card_rests_at_its_resting_state():
+def test_an_anchored_card_sits_at_its_fixed_point():
     """End to end: the compiled card's drift vanishes at x*, every region alike."""
     checked = 0
     for m in MODELS[:150]:
@@ -222,7 +222,7 @@ def test_bold_rest_keeps_the_resting_flow_positive():
         sample_model(123, 0, 0, "sinh", FLOOR, "anchored", "range")
 
 
-def test_noise_level_puts_sigma_relative_to_the_resting_state():
+def test_noise_level_puts_sigma_relative_to_the_fixed_point():
     """ModelSample.noise_level is min over noisy variables of |x*_v| sqrt(2 r_v), and a
     draw's sigma level is that times 10^U(-3, 0), from the same uniform number; every other
     level and every spread is unchanged."""
