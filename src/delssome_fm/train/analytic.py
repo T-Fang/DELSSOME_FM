@@ -31,9 +31,11 @@ their search never met a non-finite Jacobian, and their map contracts.
 Regional statistics (architecture.md §7.18, for the analytic-only baseline). For the rows
 whose packed status is stable, `regional_models` recomputes the linearisation and writes
 
-    analytic_regional  f32 (N, 6)  summary.regional_statistics' columns of the linearised
+    analytic_regional  f64 (N, 6)  summary.regional_statistics' columns of the linearised
                                    network (sim/linear.regional_statistics), raw (pack.py
-                                   transforms them as the target); NaN unless stable
+                                   transforms them as the target); NaN unless stable.
+                                   float64: in a few rows (0.005%) the linearised SD exceeds
+                                   float32's range (architecture.md §7.18)
 
 in chunks under <store>/analytic_regional/<split>/; `pack_regional` writes the array and
 analytic_regional_summary.json (how many stable rows were recomputed as stable; a row whose
@@ -89,7 +91,7 @@ def regional_models(corpus_cfg: CorpusConfig, sim_cfg: SimConfig, store_dir: Pat
     rows, n_regions, _, draws = _store_draws(corpus_cfg, store_dir, split, first, stop,
                                              status == STATUS_CODE["stable"])
     out = {"row": rows, "regional_status": np.full(len(rows), -1, np.int8),
-           REGIONAL: np.full((len(rows), n_regions, 6), np.nan, np.float32)}
+           REGIONAL: np.full((len(rows), n_regions, 6), np.nan, np.float64)}
     for k, linear, x0, theta, psi, sc, _ in draws:
         lin = linear.linearise(x0, theta, psi, sc, sim_cfg.dt)
         status = _status(lin)
@@ -302,7 +304,7 @@ def pack_regional(store_dir: Path, split: str) -> dict[str, int | float]:
     chunks = _covering_chunks(store_dir, split, "analytic_regional")
     with np.load(chunks[0]) as d:
         shape = d[REGIONAL].shape[1:]
-    out = np.lib.format.open_memmap(root / f"{REGIONAL}.tmp.npy", mode="w+", dtype=np.float32,
+    out = np.lib.format.open_memmap(root / f"{REGIONAL}.tmp.npy", mode="w+", dtype=np.float64,
                                     shape=(len(status), *shape))
     out[:] = np.nan
     rows, recomputed = [], []
