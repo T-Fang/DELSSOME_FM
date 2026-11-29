@@ -27,6 +27,16 @@ rows are recomputed (`analytic_models(only=...)`, chunks under <store>/analytic_
 and written over the packed arrays by `patch_analytic`, which keeps the old status and decay
 as analytic_{status,decay}_v1.npy. Rows with a stable answer are unchanged by such a change:
 their search never met a non-finite Jacobian, and their map contracts.
+
+Regional statistics (architecture.md §7.18, for the analytic-only baseline). For the rows
+whose packed status is stable, `regional_models` recomputes the linearisation and writes
+
+    analytic_regional  f32 (N, 6)  summary.regional_statistics' columns of the linearised
+                                   network (sim/linear.regional_statistics), raw (pack.py
+                                   transforms them as the target); NaN unless stable
+
+in chunks under <store>/analytic_regional/<split>/; `pack_regional` writes the array and
+analytic_regional_summary.json (how many stable rows were recomputed as stable).
 """
 
 from __future__ import annotations
@@ -42,7 +52,7 @@ import numpy as np
 from delssome_fm.config import CorpusConfig, SimConfig
 from delssome_fm.sim.corpus import SPLIT_STREAM, model_sample
 from delssome_fm.sim.integrate import rescale_sc
-from delssome_fm.sim.linear import LinearModel, analytic_fc, surrogate
+from delssome_fm.sim.linear import LinearModel, analytic_fc, regional_statistics, surrogate
 from delssome_fm.sim.summary import fcd_levels, stable_arctanh, summarize
 from delssome_fm.spec.card import ModelCard
 from delssome_fm.spec.compile import compile_card
@@ -50,6 +60,9 @@ from delssome_fm.spec.compile import compile_card
 ANALYTIC_TAG = 8          # random stream [seed, split, index, 8, draw, surrogate] (corpus.py: 1-7)
 STATUS_CODE = {"stable": 0, "unstable": 1, "none": 2, "no_variance": 3, "integrator": 4}
 ARRAYS = ("analytic_status", "analytic_decay", "analytic_pairwise", "analytic_fcd")
+REGIONAL = "analytic_regional"
+REGIONAL_ARRAYS = ("regional_status", REGIONAL)
+FOLDERS = ("analytic", "analytic_patch", "analytic_regional")   # chunk folders of a store
 
 
 def analytic_models(corpus_cfg: CorpusConfig, sim_cfg: SimConfig, store_dir: Path, split: str,
@@ -58,6 +71,38 @@ def analytic_models(corpus_cfg: CorpusConfig, sim_cfg: SimConfig, store_dir: Pat
     """The analytic features of store models first..stop-1 of `split`, one row per store row
     of theirs, in store order; also `row` (R,), the rows' store indices. only: a boolean
     mask over the split's rows; then just those rows (a model without one is skipped)."""
+    rows, n_regions, n_levels, draws = _store_draws(corpus_cfg, store_dir, split, first, stop,
+                                                    only)
+    out = _empty(rows, n_regions, n_levels)
+    for k, linear, x0, theta, psi, sc, seed in draws:
+        _row(out, k, linear, x0, theta, psi, sc, sim_cfg, seed, n_surrogates)
+    return out
+
+
+def regional_models(corpus_cfg: CorpusConfig, sim_cfg: SimConfig, store_dir: Path, split: str,
+                    first: int, stop: int) -> dict[str, np.ndarray]:
+    """REGIONAL_ARRAYS of the rows of store models first..stop-1 whose packed analytic_status
+    is stable (module docstring), with `row`: the linearisation recomputed, its status
+    (`regional_status`, STATUS_CODE) and, if stable, its regional statistics."""
+    status = np.load(Path(store_dir) / split / "analytic_status.npy")
+    rows, n_regions, _, draws = _store_draws(corpus_cfg, store_dir, split, first, stop,
+                                             status == STATUS_CODE["stable"])
+    out = {"row": rows, "regional_status": np.full(len(rows), -1, np.int8),
+           REGIONAL: np.full((len(rows), n_regions, 6), np.nan, np.float32)}
+    for k, linear, x0, theta, psi, sc, _ in draws:
+        lin = linear.linearise(x0, theta, psi, sc, sim_cfg.dt)
+        out["regional_status"][k] = STATUS_CODE[lin.status]
+        if lin.status == "stable":
+            out[REGIONAL][k] = regional_statistics(lin, linear.observed_mean(lin), sim_cfg)
+    return out
+
+
+def _store_draws(corpus_cfg: CorpusConfig, store_dir: Path, split: str, first: int, stop: int,
+                 only: np.ndarray | None):
+    """(rows, N, L, draws) for store models first..stop-1 of `split` (only: a boolean mask over
+    the split's rows): the rows' store indices, the number of regions and FCD levels, and an
+    iterator over the rows giving (position in rows, LinearModel, x0, theta, psi, rescaled SC,
+    random seed of the row)."""
     root = Path(store_dir) / split
     with np.load(root / "models.npz") as m:
         index, group, n_rows, offsets = m["index"], m["sc_group"], m["n_rows"], m["node_offset"]
@@ -73,28 +118,31 @@ def analytic_models(corpus_cfg: CorpusConfig, sim_cfg: SimConfig, store_dir: Pat
         if len(only) != start[-1]:
             raise ValueError(f"only has {len(only)} entries, the split {start[-1]} rows")
         rows = rows[np.asarray(only[start[first]:start[stop]], bool)]
-    out = _empty(rows, sc.shape[1], n_levels)
     position = {int(r): k for k, r in enumerate(rows)}
-    for m in range(first, stop):
-        if not any(int(r) in position for r in range(start[m], start[m + 1])):
-            continue
-        sample = model_sample(corpus_cfg, split, int(index[m]))
-        card = sample.card
-        compiled = compile_card(card)
-        if compiled.dag.n_nodes != offsets[m + 1] - offsets[m]:
-            raise ValueError(f"{split} model {m} (candidate {index[m]}): the sampled card has "
-                             f"{compiled.dag.n_nodes} DAG nodes, the store "
-                             f"{offsets[m + 1] - offsets[m]}: not the store's corpus")
-        linear = LinearModel(compiled)
-        P, K, V = len(card.regional_params), len(card.global_params), card.n_states
-        x0 = np.tile(sample.rest if sample.rest is not None else np.zeros(V), (sc.shape[1], 1))
-        for r in range(start[m], start[m + 1]):
-            if r not in position:
+
+    def draws():
+        for m in range(first, stop):
+            if not any(int(r) in position for r in range(start[m], start[m + 1])):
                 continue
-            seed = [corpus_cfg.seed, SPLIT_STREAM[split], int(index[m]), ANALYTIC_TAG, int(draw[r])]
-            _row(out, position[r], linear, x0, theta[r, :, :P], psi[r, :K],
-                 np.asarray(rescale_sc(jnp.asarray(sc[group[m]]))), sim_cfg, seed, n_surrogates)
-    return out
+            sample = model_sample(corpus_cfg, split, int(index[m]))
+            card = sample.card
+            compiled = compile_card(card)
+            if compiled.dag.n_nodes != offsets[m + 1] - offsets[m]:
+                raise ValueError(f"{split} model {m} (candidate {index[m]}): the sampled card "
+                                 f"has {compiled.dag.n_nodes} DAG nodes, the store "
+                                 f"{offsets[m + 1] - offsets[m]}: not the store's corpus")
+            linear = LinearModel(compiled)
+            P, K, V = len(card.regional_params), len(card.global_params), card.n_states
+            x0 = np.tile(sample.rest if sample.rest is not None else np.zeros(V),
+                         (sc.shape[1], 1))
+            sc_m = np.asarray(rescale_sc(jnp.asarray(sc[group[m]])))
+            for r in range(start[m], start[m + 1]):
+                if r in position:
+                    seed = [corpus_cfg.seed, SPLIT_STREAM[split], int(index[m]), ANALYTIC_TAG,
+                            int(draw[r])]
+                    yield position[r], linear, x0, theta[r, :, :P], psi[r, :K], sc_m, seed
+
+    return rows, sc.shape[1], n_levels, draws()
 
 
 def _empty(rows: np.ndarray, n_regions: int, n_levels: int) -> dict[str, np.ndarray]:
@@ -163,14 +211,16 @@ def _fcd(sim_cfg: SimConfig, stride: int):
     return jax.jit(lambda y: fcd_levels(summarize(y, sim_cfg).fcd_cdf, stride))
 
 
-def chunk_path(store_dir: Path, split: str, first: int, stop: int, patch: bool = False) -> Path:
-    folder = "analytic_patch" if patch else "analytic"
+def chunk_path(store_dir: Path, split: str, first: int, stop: int,
+               folder: str = "analytic") -> Path:
+    if folder not in FOLDERS:
+        raise ValueError(f"chunk folder {folder!r}, expected one of {FOLDERS}")
     return Path(store_dir) / folder / split / f"models{first:06d}-{stop:06d}.npz"
 
 
 def write_chunk(store_dir: Path, split: str, first: int, stop: int, arrays: dict[str, np.ndarray],
-                n_surrogates: int, patch: bool = False) -> Path:
-    path = chunk_path(store_dir, split, first, stop, patch)
+                n_surrogates: int, folder: str = "analytic") -> Path:
+    path = chunk_path(store_dir, split, first, stop, folder)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp.npz")               # write then rename: never a partial chunk
     np.savez(tmp, first=first, stop=stop, n_surrogates=n_surrogates, **arrays)
@@ -184,13 +234,8 @@ def pack_analytic(store_dir: Path, split: str) -> dict[str, int | float]:
     and were made with one number of surrogates."""
     root = Path(store_dir) / split
     with np.load(root / "models.npz") as m:
-        n_models, n = len(m["index"]), int(m["n_rows"].sum())
-    chunks = sorted((Path(store_dir) / "analytic" / split).glob("models*.npz"))
-    spans = [tuple(int(x) for x in c.stem[len("models"):].split("-")) for c in chunks]
-    joined = spans and [a for a, _ in spans] == [0] + [b for _, b in spans[:-1]]
-    if not joined or spans[-1][1] != n_models:
-        raise ValueError(f"{split}: the chunks cover models {spans[:3]}...{spans[-3:]}, "
-                         f"expected 0..{n_models} without gaps or overlaps")
+        n = int(m["n_rows"].sum())
+    chunks = _covering_chunks(store_dir, split, "analytic")
     with np.load(chunks[0]) as d:
         shapes = {k: (n, *d[k].shape[1:]) for k in ARRAYS}
         dtypes = {k: d[k].dtype for k in ARRAYS}
@@ -224,6 +269,59 @@ def pack_analytic(store_dir: Path, split: str) -> dict[str, int | float]:
     return summary
 
 
+def _covering_chunks(store_dir: Path, split: str, folder: str) -> list[Path]:
+    """The chunks of `folder` for `split`, in order; raises unless they cover the split's
+    models once each, without gaps."""
+    with np.load(Path(store_dir) / split / "models.npz") as m:
+        n_models = len(m["index"])
+    chunks = sorted((Path(store_dir) / folder / split).glob("models*.npz"))
+    chunks = [c for c in chunks if not c.name.endswith(".tmp.npz")]
+    spans = [tuple(int(x) for x in c.stem[len("models"):].split("-")) for c in chunks]
+    joined = spans and [a for a, _ in spans] == [0] + [b for _, b in spans[:-1]]
+    if not joined or spans[-1][1] != n_models:
+        raise ValueError(f"{split}: the {folder} chunks cover models {spans[:3]}...{spans[-3:]}, "
+                         f"expected 0..{n_models} without gaps or overlaps")
+    return chunks
+
+
+def pack_regional(store_dir: Path, split: str) -> dict[str, int | float]:
+    """Write <store_dir>/<split>/analytic_regional.npy from the regional chunks (NaN in rows
+    that are not stable) and analytic_regional_summary.json; returns the summary. Raises
+    unless the chunks cover every model once and hold exactly the split's stable rows."""
+    root = Path(store_dir) / split
+    status = np.load(root / "analytic_status.npy")
+    targets = np.flatnonzero(status == STATUS_CODE["stable"])
+    chunks = _covering_chunks(store_dir, split, "analytic_regional")
+    with np.load(chunks[0]) as d:
+        shape = d[REGIONAL].shape[1:]
+    out = np.lib.format.open_memmap(root / f"{REGIONAL}.tmp.npy", mode="w+", dtype=np.float32,
+                                    shape=(len(status), *shape))
+    out[:] = np.nan
+    rows, recomputed = [], []
+    for c in chunks:
+        with np.load(c) as d:
+            out[d["row"]] = d[REGIONAL]
+            rows.append(d["row"])
+            recomputed.append(d["regional_status"])
+    rows, recomputed = np.concatenate(rows), np.concatenate(recomputed)
+    if not np.array_equal(rows, targets):
+        raise ValueError(f"{split}: the regional chunks hold {len(rows)} rows, the split has "
+                         f"{len(targets)} stable rows (or they differ)")
+    if (recomputed < 0).any():
+        raise ValueError(f"{split}: {int((recomputed < 0).sum())} rows were never computed")
+    finite = np.isfinite(np.asarray(out[targets])).all(axis=(1, 2))
+    if not np.array_equal(finite, recomputed == STATUS_CODE["stable"]):
+        raise ValueError(f"{split}: regional statistics are finite in {int(finite.sum())} rows, "
+                         f"{int((recomputed == 0).sum())} were recomputed as stable")
+    out.flush()
+    (root / f"{REGIONAL}.tmp.npy").replace(root / f"{REGIONAL}.npy")
+    summary = {"rows": int(len(status)), "stable_rows": int(len(targets)),
+               "recomputed": {name: int((recomputed == code).sum())
+                              for name, code in STATUS_CODE.items()}}
+    (root / "analytic_regional_summary.json").write_text(json.dumps(summary, indent=2))
+    return summary
+
+
 def patch_targets(store_dir: Path, split: str) -> np.ndarray:
     """(R,) bool: the rows a patch recomputes, those without a stable answer in the packed
     arrays. Raises if the split was patched already (the targets would be the new ones)."""
@@ -240,7 +338,8 @@ def patch_analytic(store_dir: Path, split: str) -> dict[str, int | float]:
     targets' old FC and FCD are all NaN (so nothing with a value is overwritten)."""
     root = Path(store_dir) / split
     targets = np.flatnonzero(patch_targets(store_dir, split))
-    chunks = sorted((Path(store_dir) / "analytic_patch" / split).glob("models*.npz"))
+    chunks = sorted(c for c in (Path(store_dir) / "analytic_patch" / split).glob("models*.npz")
+                    if not c.name.endswith(".tmp.npz"))
     if not chunks:
         raise FileNotFoundError(f"no patch chunks for {split}")
     rows = np.concatenate([np.load(c)["row"] for c in chunks])

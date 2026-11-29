@@ -6,8 +6,9 @@ import shutil
 import numpy as np
 import pytest
 
-from delssome_fm.train.analytic import (ARRAYS, STATUS_CODE, analytic_models, pack_analytic,
-                                        patch_analytic, patch_targets, write_chunk)
+from delssome_fm.train.analytic import (ARRAYS, REGIONAL, STATUS_CODE, analytic_models,
+                                        pack_analytic, pack_regional, patch_analytic,
+                                        patch_targets, regional_models, write_chunk)
 
 
 def test_rows_do_not_depend_on_the_chunking_and_pack_round_trips(tiny_store_sinh, tmp_path):
@@ -76,7 +77,7 @@ def test_patch_recomputes_rows_without_an_answer_and_keeps_the_rest(tiny_store_s
     for a, b in ((0, cut), (cut, n_models)):
         part = analytic_models(corpus_cfg, sim_cfg, store, "train", a, b, 2, targets)
         assert set(part["row"].tolist()) <= set(np.flatnonzero(targets).tolist())
-        write_chunk(store, "train", a, b, part, 2, patch=True)
+        write_chunk(store, "train", a, b, part, 2, folder="analytic_patch")
     summary = patch_analytic(store, "train")
     assert summary["patched_rows"] == int(targets.sum())
     for k in ARRAYS:
@@ -84,3 +85,35 @@ def test_patch_recomputes_rows_without_an_answer_and_keeps_the_rest(tiny_store_s
     assert (np.load(root / "analytic_status_v1.npy")[failed] == STATUS_CODE["none"]).all()
     with pytest.raises(ValueError, match="patched already"):
         patch_analytic(store, "train")
+
+
+def test_regional_statistics_of_the_stable_rows_pack_and_agree_with_the_fc(tiny_analytic_store,
+                                                                          tmp_path):
+    """The regional pass covers exactly the stable rows; its node strength is the mean of the
+    packed analytic FC's off-diagonal row; packing refuses a gap."""
+    cfg, corpus_cfg, sim_cfg = tiny_analytic_store
+    store = tmp_path / "store"
+    shutil.copytree(cfg.store_dir, store)
+    with np.load(store / "train" / "models.npz") as m:
+        n_models = len(m["index"])
+    cut = n_models // 2
+    parts = [regional_models(corpus_cfg, sim_cfg, store, "train", a, b)
+             for a, b in ((0, cut), (cut, n_models))]
+    write_chunk(store, "train", 0, cut, parts[0], 0, folder="analytic_regional")
+    with pytest.raises(ValueError, match="without gaps"):
+        pack_regional(store, "train")
+    write_chunk(store, "train", cut, n_models, parts[1], 0, folder="analytic_regional")
+    summary = pack_regional(store, "train")
+    status = np.load(store / "train" / "analytic_status.npy")
+    stable = status == STATUS_CODE["stable"]
+    assert summary["stable_rows"] == int(stable.sum()) == summary["recomputed"]["stable"]
+    regional = np.load(store / "train" / f"{REGIONAL}.npy")
+    assert np.isfinite(regional[stable]).all() and np.isnan(regional[~stable]).all()
+    fc = np.tanh(np.load(store / "train" / "analytic_pairwise.npy")[stable].astype(np.float64))
+    n = regional.shape[1]
+    i, j = np.triu_indices(n, 1)
+    full = np.zeros((len(fc), n, n))
+    full[:, i, j] = full[:, j, i] = fc
+    np.testing.assert_allclose(regional[stable][..., 4], full.sum(2) / (n - 1), atol=1e-5)
+    assert (regional[stable][..., 1] > 0).all()
+    assert (np.abs(regional[stable][..., 5]) <= 1).all()

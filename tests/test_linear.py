@@ -11,6 +11,8 @@
 - A gain beyond the instability is reported as unstable.
 """
 
+import dataclasses
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -20,8 +22,9 @@ from scipy.linalg import solve_discrete_lyapunov
 from delssome_fm.config import SimConfig
 from delssome_fm.sim import observe
 from delssome_fm.sim.integrate import make_simulate
-from delssome_fm.sim.linear import LinearModel, analytic_fc, bw_steady_state, surrogate
-from delssome_fm.sim.summary import functional_connectivity
+from delssome_fm.sim.linear import (LinearModel, analytic_fc, bw_steady_state, regional_statistics,
+                                    surrogate)
+from delssome_fm.sim.summary import functional_connectivity, regional_statistics as simulated_regional
 from delssome_fm.spec.card import Channel, Coef, ModelCard, Observable, Parameter
 from delssome_fm.spec.compile import compile_card
 
@@ -207,3 +210,33 @@ def test_a_saturated_transfer_gets_a_finite_jacobian():
     assert lin.status == "stable"
     np.testing.assert_allclose(lin.rest, 0.0, atol=1e-12)
     np.testing.assert_allclose(lin.decay, -np.log(1 - DT) / DT, rtol=1e-9)
+
+
+def test_regional_statistics_match_a_long_simulation():
+    """The analytic regional statistics of a coupled OU network observed directly (mean 0) and
+    of one at a nonzero fixed point under Balloon-Windkessel (dx = -theta (x - 2) + ...: the
+    mean is the BOLD of the steady state for input 2) against a long simulation's."""
+    theta, sc = _network(3)
+    cfg = _cfg(20000)
+    for observation, drive in (("direct", 0.0), ("balloon_windkessel", 2.0)):
+        card = _ou(observation)
+        if drive:
+            card = dataclasses.replace(card, bias=(Coef(param="I"),),
+                                       parameters=card.parameters + (Parameter("I", "regional"),))
+        th = theta.copy()
+        th[:, 1] *= 0.01 if drive else 1.0                     # small noise under BW
+        th = np.column_stack([th, drive * th[:, 0]]) if drive else th
+        model = compile_card(card)
+        linear = LinearModel(model)
+        lin = linear.linearise(np.full((N, 1), drive), th, np.array([0.4]), sc, DT)
+        assert lin.status == "stable"
+        analytic = regional_statistics(lin, linear.observed_mean(lin), cfg)
+        out = jax.jit(make_simulate(model, cfg))(jax.random.key(7), np.full((N, 1), drive), th,
+                                                 np.array([0.4]), sc)
+        y = np.asarray(out.observed, np.float64)
+        sim = np.asarray(simulated_regional(jnp.asarray(y), functional_connectivity(jnp.asarray(y))))
+        np.testing.assert_allclose(analytic[:, 0], sim[:, 0], atol=0.05 * sim[:, 1].mean())
+        np.testing.assert_allclose(analytic[:, 1], sim[:, 1], rtol=0.08)
+        np.testing.assert_allclose(analytic[:, 4], sim[:, 4], atol=0.06)
+        np.testing.assert_allclose(analytic[:, 5], sim[:, 5], atol=0.06)
+        assert (np.abs(sim[:, 2]) < 0.3).all() and (analytic[:, 2:4] == 0).all()

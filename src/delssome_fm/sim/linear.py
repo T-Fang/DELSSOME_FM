@@ -21,6 +21,11 @@ For one draw (theta, psi, SC):
                              cov(eta) = S - M^n S M^nT (n steps per frame), so a Gaussian series
                              with the linearised network's statistics costs T matrix products;
                              sim/summary.summarize then gives its FCD like a simulation's
+    6. regional statistics   summary.regional_statistics' six columns without a series: the
+                             observed signal at the fixed point (through Balloon-Windkessel's
+                             steady state), its stationary SD, skewness and excess kurtosis 0
+                             (a Gaussian process), node strength from the analytic FC, and the
+                             correlation over one frame from M^n (architecture.md §7.18)
 
 Status: "stable" (the analysis applies); "unstable" (a fixed point was found but the model
 leaves it: it is unstable in continuous time); "integrator" (the fixed point is stable in
@@ -225,6 +230,17 @@ class LinearModel:
             return Linearised("unstable", decay)
         return Linearised("stable", decay, x.reshape(N, self.V), M, noise, C, (cov + cov.T) / 2)
 
+    def observed_mean(self, lin: Linearised) -> np.ndarray:
+        """(N,) the observed signal at the fixed point of a stable `lin`: the observable, or
+        under Balloon-Windkessel the BOLD signal of its steady state for that input."""
+        if lin.status != "stable":
+            raise ValueError(f"an observed mean needs a stable linearisation, found {lin.status!r}")
+        with jax.enable_x64(True):
+            o = np.asarray(self._obs(jnp.asarray(lin.rest.reshape(-1))))
+            if not self.hemo:
+                return o
+            return np.asarray(observe.bw_signal(jnp.asarray(bw_steady_state(o))))
+
     def _radius(self, x, theta, psi, sc, dt: float) -> float:
         """Spectral radius of the map I + dt A at x: the model's own modes decide stability,
         the hemodynamic states only filter."""
@@ -256,6 +272,26 @@ def _why_unstable(A: np.ndarray) -> str:
     model's own, or with the hemodynamic states) is unstable in continuous time, else
     "integrator": the step, not the model, makes it unstable."""
     return "unstable" if np.linalg.eigvals(A).real.max() >= 0 else "integrator"
+
+
+def regional_statistics(lin: Linearised, mean: np.ndarray, cfg: SimConfig) -> np.ndarray:
+    """(N, 6) the regional statistics of the linearised network, in the columns of
+    summary.regional_statistics (module docstring, 6). mean: (N,) the observed signal at the
+    fixed point (LinearModel.observed_mean). Raises unless `lin` is stable and every region's
+    signal has variance."""
+    if lin.status != "stable":
+        raise ValueError(f"regional statistics need a stable linearisation, found {lin.status!r}")
+    cov = lin.read @ lin.cov @ lin.read.T
+    var = np.diag(cov)
+    if not (np.isfinite(var).all() and (var > 0).all()):
+        raise ValueError("a region's observed signal has no variance in the linearised network")
+    sd = np.sqrt(var)
+    hop = np.linalg.matrix_power(lin.step, steps_per_frame(cfg))
+    lag1 = np.diag(lin.read @ hop @ lin.cov @ lin.read.T) / var
+    corr = cov / np.outer(sd, sd)
+    strength = (corr.sum(axis=1) - 1.0) / (len(corr) - 1)
+    zero = np.zeros_like(sd)
+    return np.stack([np.asarray(mean, np.float64), sd, zero, zero, strength, lag1], axis=-1)
 
 
 def analytic_fc(lin: Linearised) -> np.ndarray:

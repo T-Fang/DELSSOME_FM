@@ -34,8 +34,11 @@ def main() -> None:
     p.add_argument("--walltime", required=True)
     p.add_argument("--mem", default="4G")
     p.add_argument("--only-missing", action="store_true")
-    p.add_argument("--patch", action="store_true", help="recompute the rows without a stable "
-                   "answer only (scripts/analytic_features.py --patch)")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--patch", action="store_true", help="recompute the rows without a "
+                      "stable answer only (scripts/analytic_features.py --patch)")
+    mode.add_argument("--regional", action="store_true", help="the regional statistics of the "
+                      "stable rows (scripts/analytic_features.py --regional)")
     p.add_argument("--code-dir", type=Path, default=None,
                    help="run from this checkout (git worktree) instead of the live repository")
     p.add_argument("--submit", action="store_true", help="actually submit (default: dry run)")
@@ -47,6 +50,8 @@ def main() -> None:
     stop = n if args.stop is None else args.stop
     if not 0 <= args.first < stop <= n:
         p.error(f"models {args.first}..{stop - 1} outside the split's 0..{n - 1}")
+    folder = "analytic_patch" if args.patch else "analytic_regional" if args.regional else "analytic"
+    flag = " --patch" if args.patch else " --regional" if args.regional else ""
     prefix = ENV
     if args.code_dir is not None:
         code = args.code_dir.resolve()
@@ -60,13 +65,13 @@ def main() -> None:
     requests = []
     for a in range(args.first, stop, args.chunk):
         b = min(a + args.chunk, stop)
-        if args.only_missing and chunk_path(store, args.split, a, b, args.patch).is_file():
+        if args.only_missing and chunk_path(store, args.split, a, b, folder).is_file():
             continue
         requests.append((f"{prefix} python scripts/analytic_features.py --config {args.config} "
                          f"--corpus-config {args.corpus_config} --split {args.split} "
-                         f"--first {a} --stop {b} --surrogates {args.surrogates}"
-                         f"{' --patch' if args.patch else ''}",
-                         f"analytic_{args.split}_{a}", resources))
+                         f"--first {a} --stop {b} --surrogates {args.surrogates}{flag}",
+                         f"{'regional' if args.regional else 'analytic'}_{args.split}_{a}",
+                         resources))
     submit_batch(requests, load_config(args.cluster_config, ClusterConfig),
                  dry_run=not args.submit)
     print(f"{'submitted' if args.submit else 'dry run:'} {len(requests)} jobs")
