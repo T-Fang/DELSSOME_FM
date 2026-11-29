@@ -755,7 +755,7 @@ The project lead agreed to implement the answers to the first two problems as op
 
 | option | rule |
 |---|---|
-| `noise_prior: rest` | A draw's $\sigma$ level is $\sigma_0 \cdot 10^{\mathcal{U}(-3, 0)}$, with $\sigma_0 = \min_v \lvert x^*_v\rvert\sqrt{2 r_v}$ over the noisy variables: the level at which the stationary SD of the most sensitive variable equals its resting magnitude. The noise SD is then 0.1% to 100% of the fixed point in every draw. Regional spread as before. A model without a fixed point or with $\sigma_0 = 0$ keeps the full range (83 of 2,000 candidates). |
+| `noise_prior: rest` | A draw's $\sigma$ level is $\sigma_0 \cdot 10^{\mathcal{U}(-3, 0)}$, with $\sigma_0 = \min_v \lvert x^*_v\rvert\sqrt{2 r_v}$ over the noisy variables: the level at which the stationary SD of the most sensitive variable equals its magnitude at the fixed point, $\lvert x^*_v\rvert$. The noise SD is then 0.1% to 100% of $\lvert x^*\rvert$ in every draw. Regional spread as before. A model without a fixed point or with $\sigma_0 = 0$ keeps the full range (83 of 2,000 candidates). |
 | `observable_rest: bold` | Under Balloon–Windkessel the resting observable must leave the resting flow $1 + o^*/0.41$ at 0.5 or more ($o^* \ge -0.205$); otherwise a new fixed point is drawn, as after an unstable one. Models observed directly are untouched. |
 
 **Choices.**
