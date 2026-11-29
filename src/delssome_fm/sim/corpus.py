@@ -30,7 +30,7 @@ input. `rate_floor` is the sampler's floor on L diagonals and `term_prior` its p
 nonlinear terms.
 
 The anchored prior (`term_prior: anchored`, third pilot; spec/anchor.py) needs `gain_prior:
-anchored` and `gain_scope: model`: the gains are the model's, solved with its resting point
+anchored` and `gain_scope: model`: the gains are the model's, solved with its fixed point
 (`model_gains`). A simulation then starts at the resting state, x0 = x* (1 + U(-s, s)), s =
 initial_state_scale, instead of U(-s, s) around zero (the same random numbers). `level_prior:
 nominal` draws each regional parameter's level around its slot's nominal value

@@ -1,4 +1,4 @@
-"""The anchored prior (generation.md §14, pilot): draw a model's resting point first, then
+"""The anchored prior (generation.md §14, pilot): draw a model's fixed point first, then
 solve the coefficients that put the model there.
 
 Why. A channel into a transfer input u^v couples regions at the rate
@@ -14,7 +14,7 @@ independently leave them to chance, and in most draws the gate or the slope is n
 
 is the leak with the term's own feedback on its variable; r_v = |L_vv| without a term.
 
-The resting point is that of one region whose neighbours all rest at x* too, with every
+The fixed point is that of one region whose neighbours all rest at x* too, with every
 region's connectome row sum at its mean (`row_sum`): the noise-free template at nominal
 values. `anchor_draft` changes the sampler's draft in place:
 
@@ -32,7 +32,7 @@ values. `anchor_draft` changes the sampler's draft in place:
          I_v        from  u*_v = sum_u w_vu x*^u + I_v + U_v ; without a drive the weights are
                     rescaled together to meet it
        (D_v, U_v: the resting input of direct channels at the derivative, into u^v)
-    5. the resting point must be stable, and slow enough for the simulation step, for a
+    5. the fixed point must be stable, and slow enough for the simulation step, for a
        region whose neighbours are clamped at x*: every eigenvalue of the finite-difference
        Jacobian has a real part in (-RATE_LIMIT, 0) and an imaginary part below RATE_LIMIT;
        otherwise 1-5 are repeated with a new x*, u*
@@ -42,7 +42,7 @@ channel's resting input needs its gain), so 2 and 4 are iterated to a fixed poin
 that does not converge counts as unsolved.
 
 `ratio` is the coupling ratio the card stream already drew, log10 ~ U(-2, 1); for both
-injection sites it is the effective loop at the resting point. A direct channel's ratio is
+injection sites it is the effective loop at the fixed point. A direct channel's ratio is
 mapped to log10 ~ U(-2, 0) (`channel_ratio`): at a ratio of 1 the resting network loses
 stability. The channel carries the range its ratio was drawn from (`ratio_log10`; the
 sampler's ratio_prior "upper" draws log10 ~ U(-1, 1)), and a direct channel keeps that
@@ -56,7 +56,7 @@ is no resting state).
 
 Two further options (fourth pilot, generation.md §14; the third pilot's open problems):
 
-    accept      `anchor_draft(accept=...)`: a stable resting point must also satisfy this
+    accept      `anchor_draft(accept=...)`: a stable fixed point must also satisfy this
                 condition, else a new one is drawn like after an unstable one. The sampler
                 uses it to keep the resting observable where Balloon-Windkessel is defined.
     noise level `noise_level`: the sigma at which the stationary SD of the most sensitive
@@ -172,7 +172,7 @@ def decay_rates(d, x: np.ndarray, u_star: dict[int, float]) -> np.ndarray:
 
 
 def is_stable(d, rest: np.ndarray, row_sum: float) -> bool:
-    """True if `rest` is a stable resting point of `local_rhs` that the simulation step
+    """True if `rest` is a stable fixed point of `local_rhs` that the simulation step
     resolves: every eigenvalue of its finite-difference Jacobian has a real part in
     (-RATE_LIMIT, 0) and an imaginary part below RATE_LIMIT."""
     J = np.empty((d.V, d.V))
@@ -222,7 +222,7 @@ def anchor_draft(d, rng: np.random.Generator, row_sum: float,
                  ) -> tuple[np.ndarray | None, str]:
     """Anchor the draft in place (module docstring). d: the sampler's draft, whose channels
     carry the coupling `ratio` of the card stream. contribution(w): the flat-prior weight w
-    moved to CONTRIBUTION_LOG10. accept(x*): a further condition on a stable resting point
+    moved to CONTRIBUTION_LOG10. accept(x*): a further condition on a stable fixed point
     (None: none). Returns (x* (V,) or None, status)."""
     drawn = (copy.deepcopy(d.nonlinear), list(d.bias))
     kept = None

@@ -1,7 +1,7 @@
 # The anchored corpus (generation.md §14; decided by the project lead 2026-11-11): the prior
 # of the fourth pilot (corpus_anchored_noise_pilot.yaml) with the coupling ratios drawn from
 # the upper two decades.
-#   term_prior, gain_prior anchored   a model's resting point is drawn first; gamma, w, I and
+#   term_prior, gain_prior anchored   a model's fixed point is drawn first; gamma, w, I and
 #                                     the gains are solved for it (spec/anchor.py)
 #   level_prior nominal               a draw's regional levels within half a decade of nominal
 #   noise_prior rest                  a draw's noise SD is 0.1% to 100% of the resting state
@@ -25,10 +25,10 @@ fcd_store_stride: 100         # 100 levels: CDF at FCD = -0.98, -0.96, ..., 1.00
 parameter_policy: sinh        # spec/sampler.py: Theta = each region's coefficient
 gain_scope: model             # the gains are the model's
 rate_floor: 0.1               # 1/s: time constants <= 10 s, 14 of them in the 144-s burn-in
-gain_prior: anchored          # solved with the resting point: the coupling ratio is the effective loop there
-term_prior: anchored          # resting point drawn first; gamma, w, I solved (spec/anchor.py)
+gain_prior: anchored          # solved with the fixed point: the coupling ratio is the effective loop there
+term_prior: anchored          # fixed point drawn first; gamma, w, I solved (spec/anchor.py)
 level_prior: nominal          # a draw's regional levels around the model's nominal values
 noise_prior: rest             # sigma's level = 10^U(-3, 0) x the level at which the noise SD equals the resting state
-observable_rest: bold         # Balloon-Windkessel: resting flow 1 + o*/0.41 >= 0.5, else a new resting point
+observable_rest: bold         # Balloon-Windkessel: resting flow 1 + o*/0.41 >= 0.5, else a new fixed point
 ratio_prior: upper            # coupling ratios 10^U(-1, 1) (a direct channel's 10^U(-1, 0)); was 10^U(-2, 1)
 output_dir: /home/ftian/storage/projects/DELSSOME-FM/outputs/corpus_anchored

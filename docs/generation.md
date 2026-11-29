@@ -652,11 +652,11 @@ Approved by the project lead as two arms, both with the 0.1 s⁻¹ floor and the
 
 ## 14. The anchored prior (2026-11-11; implemented as an option, cluster pilot run)
 
-§13 ended with coupling through the transfer input depending on where a model rests, which no prior on independent coefficients controls. The anchored prior draws the resting point first and solves the coefficients that put the model there (`spec/anchor.py`; `term_prior: anchored`, `gain_prior: anchored`). It is off in every existing corpus config. The project lead approved going ahead with the proposal, and then the rule below and its cluster pilot (2026-11-11).
+§13 ended with coupling through the transfer input depending on where a model rests, which no prior on independent coefficients controls. The anchored prior draws the fixed point first and solves the coefficients that put the model there (`spec/anchor.py`; `term_prior: anchored`, `gain_prior: anchored`). It is off in every existing corpus config. The project lead approved going ahead with the proposal, and then the rule below and its cluster pilot (2026-11-11).
 
 ### The rule
 
-The resting point is that of one region whose neighbours rest at the same state, with the mean connectome row sum (0.36), at the model's nominal values and without noise.
+The fixed point is that of one region whose neighbours rest at the same state, with the mean connectome row sum (0.36), at the model's nominal values and without noise.
 
 | step | rule |
 |---|---|
@@ -667,7 +667,7 @@ The resting point is that of one region whose neighbours rest at the same state,
 | $I_v$ | solved from $u^*_v = \sum_u w_{vu} x^{*u} + I_v + U_v$; without a drive the weights are rescaled together |
 | a variable with no term | its $\beta_v$ is solved; without a bias its $x^*_v$ is solved from its linear equation |
 | gains | $G = \text{ratio} \cdot r_v / (0.36 \cdot \text{through} \cdot f_c'(p^*))$, with through = 1 at the derivative and $\lvert\gamma_v g_v \Phi_v'\rvert$ into $u^v$ |
-| stability | the resting point must be stable for a region whose neighbours are clamped at $x^*$, with every rate below 1,000 s⁻¹; otherwise a new $x^*$, $u^*$ is drawn (up to 200 times) |
+| stability | the fixed point must be stable for a region whose neighbours are clamped at $x^*$, with every rate below 1,000 s⁻¹; otherwise a new $x^*$, $u^*$ is drawn (up to 200 times) |
 
 - **$r_v$ is the rate at which $x^v$ returns to rest**, $\lvert L_{vv} - \gamma_v(\partial g_v/\partial x^v\,\Phi_v + g_v \Phi_v' w_{vv})\rvert$: the leak with the term's own feedback. The ratio is then the effective loop of §13 with this rate in the denominator, for both injection sites.
 - **The ratio** is the one the card stream already draws, $\log_{10} \sim \mathcal{U}(-2, 1)$. A direct channel's is mapped to $\mathcal{U}(-2, 0)$: at a ratio of 1 the resting network loses stability.
@@ -677,11 +677,11 @@ The resting point is that of one region whose neighbours rest at the same state,
 ### What it changes besides values
 
 - **A transfer input fed only by a channel also gets the self weight** (it could not be placed otherwise). The free slots are then chosen among one more candidate: 1,877 of train candidates 0–1,999 keep the first pilot's parameter list.
-- **A model's gains are constants again** (the 2026-11-04 definition), solved with its resting point.
+- **A model's gains are constants again** (the 2026-11-04 definition), solved with its fixed point.
 - **A simulation starts at the resting state**, $x_0 = x^*(1 + \mathcal{U}(-0.1, 0.1))$, not around zero.
-- **Optional, `level_prior: nominal`:** a draw's level of a regional parameter is its slot's nominal value times $10^{\mathcal{U}(-0.5, 0.5)}$, with the nominal sign, instead of the full range ($\sigma$ keeps the full range). The resting point is a property of the nominal values, so it holds only for draws that stay near them.
+- **Optional, `level_prior: nominal`:** a draw's level of a regional parameter is its slot's nominal value times $10^{\mathcal{U}(-0.5, 0.5)}$, with the nominal sign, instead of the full range ($\sigma$ keeps the full range). The fixed point is a property of the nominal values, so it holds only for draws that stay near them.
 
-Of 2,000 candidates, 1,242 are anchored at a stable point, 719 are solved without one (mostly a drawn rate above 1,000 s⁻¹, which no resting point changes) and 39 cannot be solved (they keep their drawn coefficients and the loop gain of §13).
+Of 2,000 candidates, 1,242 are anchored at a stable point, 719 are solved without one (mostly a drawn rate above 1,000 s⁻¹, which no fixed point changes) and 39 cannot be solved (they keep their drawn coefficients and the loop gain of §13).
 
 ### Local checks (this node, no cluster jobs; scratch scripts)
 
@@ -689,7 +689,7 @@ Of 2,000 candidates, 1,242 are anchored at a stable point, 719 are solved withou
 
 **The first version did not work, and why.** It sized gains against $\lvert L_{vv}\rvert$ and gave direct channels ratios up to 10. Of 80 models with an input channel and a ratio of at least 1, 80% of simulations diverged at nominal values, and among the usable ones no model with the gate $1 - x$ was coupled. The term's own feedback is often several times the leak, and a direct loop of 1 or more is unstable. Hence $r_v$, the direct range, and the rate limit.
 
-**The revised rule**, 80 models with an input channel, a stable resting point and a positive loop (diffusive: ratio ≥ 1; direct: 0.3–1), 4 simulations per condition:
+**The revised rule**, 80 models with an input channel, a stable fixed point and a positive loop (diffusive: ratio ≥ 1; direct: 0.3–1), 4 simulations per condition:
 
 | condition | diverged | coupled share of usable | rests within 20% of $x^*$ |
 |---|---|---|---|
@@ -702,7 +702,7 @@ Of 2,000 candidates, 1,242 are anchored at a stable point, 719 are solved withou
 | levels ×$10^{\pm 0.5}$, $\kappa \le 1$, $\sigma$ from the prior | 72% | 40% | 21% |
 
 - **By channel at nominal values:** diffusive 49% of usable coupled, direct 18%. With the gate $1 - x$ (MFM's): 62%, and 88% with regional spread up to 1. One-variable models 47%, several variables 24%.
-- **Regional spread does not hurt; moving the levels does.** The resting point survives 100% regional spread and is lost in most draws once levels move by half a decade.
+- **Regional spread does not hurt; moving the levels does.** The fixed point survives 100% regional spread and is lost in most draws once levels move by half a decade.
 - **Coupling is weak:** the median mean FC of coupled simulations is 0.09–0.12.
 - **For scale:** under the loop gain of §13 the best subgroup of input channels was coupled in 31% of usable draws, and all input channels in 3.9%. The models above are the ones designed to couple: 13% of direct and 23% of diffusive input-channel models. The rest have a ratio below that or a negative loop and are meant to be uncoupled.
 
@@ -756,14 +756,14 @@ The project lead agreed to implement the answers to the first two problems as op
 | option | rule |
 |---|---|
 | `noise_prior: rest` | A draw's $\sigma$ level is $\sigma_0 \cdot 10^{\mathcal{U}(-3, 0)}$, with $\sigma_0 = \min_v \lvert x^*_v\rvert\sqrt{2 r_v}$ over the noisy variables: the level at which the stationary SD of the most sensitive variable equals its resting magnitude. The noise SD is then 0.1% to 100% of the resting state in every draw. Regional spread as before. A model without a resting state or with $\sigma_0 = 0$ keeps the full range (83 of 2,000 candidates). |
-| `observable_rest: bold` | Under Balloon–Windkessel the resting observable must leave the resting flow $1 + o^*/0.41$ at 0.5 or more ($o^* \ge -0.205$); otherwise a new resting point is drawn, as after an unstable one. Models observed directly are untouched. |
+| `observable_rest: bold` | Under Balloon–Windkessel the resting observable must leave the resting flow $1 + o^*/0.41$ at 0.5 or more ($o^* \ge -0.205$); otherwise a new fixed point is drawn, as after an unstable one. Models observed directly are untouched. |
 
 **Choices.**
 - **The range of the noise fraction.** Below 0.1% the third pilot's draws were flat in 27% of cases; above 100% most diverged. The fraction is drawn per draw, so each model is simulated over three decades of noise.
 - **$r_v$ is the single-variable rate of the ratio's definition**, not the full linearisation: noise that reaches a variable through another one is not counted.
 - **A margin of one half on the flow**, so that fluctuations of the size of the resting observable do not reach a negative flow at once. No upper limit: the third pilot showed little effect of a large resting observable on the screen (35–47% pass at $o^* > 0.1$), although the resting flow then leaves the range the hemodynamic model was made for (median 1.5, 90th percentile 9.9 among anchored Balloon–Windkessel models).
 
-**Effect on the candidates (no simulation).** Of the 155 anchored Balloon–Windkessel models with a resting flow below 0.5, 138 get another stable resting point and 17 find none in 200 attempts (status unstable). 153 cards change; no directly observed model does.
+**Effect on the candidates (no simulation).** Of the 155 anchored Balloon–Windkessel models with a resting flow below 0.5, 138 get another stable fixed point and 17 find none in 200 attempts (status unstable). 153 cards change; no directly observed model does.
 
 **Local simulation, candidates 0–199** (levels around nominal; the same candidates of the third pilot in the first column):
 
@@ -863,4 +863,4 @@ Against the fourth pilot on the same 2,000 train candidates, as the local check 
 
 ### Step artefacts in the anchored corpus (2026-11-17, project lead: exclude them)
 
-A draw whose resting point is stable in continuous time but not under the simulator's 1-ms Euler map (a mode faster than $2/dt$ = 2,000/s, or a damped oscillation the step undamps, $|1 + dt\,\lambda| \ge 1$) is simulated as the integrator's dynamics, not the model's: the state alternates every step or oscillates at tens of ms, while the observed BOLD can look ordinary. They are 3.4–3.6% of the stored draws of every split (31% coupled), found by the linearised network (`sim/linear.py` status `integrator`, architecture.md §7.17) and, like diverged draws, not used: `Stage1Config.exclude_step_artefacts`. The anchored prior's rate limit (1,000/s at nominal values) does not prevent them, because a draw moves the regional levels by up to half a decade. A future corpus should flag them at generation (or keep the levels' fastest rate below Euler's limit) instead of after packing.
+A draw whose fixed point is stable in continuous time but not under the simulator's 1-ms Euler map (a mode faster than $2/dt$ = 2,000/s, or a damped oscillation the step undamps, $|1 + dt\,\lambda| \ge 1$) is simulated as the integrator's dynamics, not the model's: the state alternates every step or oscillates at tens of ms, while the observed BOLD can look ordinary. They are 3.4–3.6% of the stored draws of every split (31% coupled), found by the linearised network (`sim/linear.py` status `integrator`, architecture.md §7.17) and, like diverged draws, not used: `Stage1Config.exclude_step_artefacts`. The anchored prior's rate limit (1,000/s at nominal values) does not prevent them, because a draw moves the regional levels by up to half a decade. A future corpus should flag them at generation (or keep the levels' fastest rate below Euler's limit) instead of after packing.

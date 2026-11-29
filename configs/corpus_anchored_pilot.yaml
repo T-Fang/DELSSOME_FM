@@ -1,5 +1,5 @@
 # Third pilot of the value prior (generation.md §14), arm "anchored": the anchored prior
-# (spec/anchor.py): each model's resting point is drawn first, and gamma, w, I and the gains
+# (spec/anchor.py): each model's fixed point is drawn first, and gamma, w, I and the gains
 # are solved for it; simulations start at the resting state.
 # A draw's regional levels are drawn over the full range, as in every corpus so far.
 # Otherwise as corpus_floor_relgain_pilot.yaml, with the same seed and floor: candidate i has
@@ -21,8 +21,8 @@ fcd_store_stride: 100         # 100 levels: CDF at FCD = -0.98, -0.96, ..., 1.00
 parameter_policy: sinh        # spec/sampler.py: Theta = each region's coefficient
 gain_scope: model             # the gains are the model's
 rate_floor: 0.1               # 1/s: time constants <= 10 s, 14 of them in the 144-s burn-in
-gain_prior: anchored          # solved with the resting point: the coupling ratio is the effective loop there
-term_prior: anchored          # resting point drawn first; gamma, w, I solved (spec/anchor.py)
+gain_prior: anchored          # solved with the fixed point: the coupling ratio is the effective loop there
+term_prior: anchored          # fixed point drawn first; gamma, w, I solved (spec/anchor.py)
 level_prior: flat             # a draw's regional levels over the full range
 noise_prior: flat             # sigma's level over the full range (rest: relative to the resting state)
 observable_rest: free         # no condition on the resting observable (bold: inside Balloon-Windkessel's range)

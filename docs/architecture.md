@@ -913,17 +913,17 @@ The gain is where the linearisation applies; the draws it does not cover (unstab
 
 **Working policy** (project lead, 2026-11-17): a draw without an analytic answer is simulated. Whether a draw has one is known before any prediction.
 
-**What those draws do.** `outputs/report_anchored/figures/no_answer_examples.png` shows one example per behaviour: the eigenvalues of the noise-free Jacobian at the resting point with the stable disc of the 1-ms Euler map ($|1 + dt\,\lambda| < 1$), the noise-free run (the last 50 ms of 300 s at every step, and the whole 300 s), and the corpus simulation with noise. On 600 such test draws (`diag_euler.py`):
+**What those draws do.** `outputs/report_anchored/figures/no_answer_examples.png` shows one example per behaviour: the eigenvalues of the noise-free Jacobian at the fixed point with the stable disc of the 1-ms Euler map ($|1 + dt\,\lambda| < 1$), the noise-free run (the last 50 ms of 300 s at every step, and the whole 300 s), and the corpus simulation with noise. On 600 such test draws (`diag_euler.py`):
 
-- **Flips every step** (29% of them): 94% are stable in continuous time at the resting point; their fastest mode decays faster than Euler's limit $2/dt$ = 2,000/s (median −2,434/s), so the map alternates.
-- **Oscillates on its own** (40%): 70% of those with a resting point are stable in continuous time; the step undamps a damped oscillation (median Re λ −131/s, |Im λ| 623 rad/s, period 12 ms) or alternates as above. The remaining 30% oscillate in the model itself (median Re λ +5/s, period 300 ms).
+- **Flips every step** (29% of them): 94% are stable in continuous time at the fixed point; their fastest mode decays faster than Euler's limit $2/dt$ = 2,000/s (median −2,434/s), so the map alternates.
+- **Oscillates on its own** (40%): 70% of those with a fixed point are stable in continuous time; the step undamps a damped oscillation (median Re λ −131/s, |Im λ| 623 rad/s, period 12 ms) or alternates as above. The remaining 30% oscillate in the model itself (median Re λ +5/s, period 300 ms).
 - **Settles at a resting state the tool missed** (20%): autodiff's Jacobian there is not finite (14 of 15 checked): a saturated logistic or Wong-Wang evaluates inf × 0 in the chain rule, while the drift and its finite differences are finite.
 
 The observed signal of a step artefact can look ordinary (the BOLD filter averages the alternation away), but it is the integrator's, not the model's.
 
 **Step 2: the Jacobian.** `sim/linear.py` replaces each non-finite autodiff entry by its central finite difference (drift finite). Stable rows are unchanged: their search never met a non-finite Jacobian.
 
-**Step 3: step artefacts.** New status `integrator`: a resting point stable in continuous time that the simulator's map does not hold (the model's own modes, or Balloon-Windkessel's at an extreme resting flow). Euler's stable region lies inside Re λ < 0, so the step can only destabilise; this status is exactly the set of draws the step, not the model, makes unstable. Such draws are excluded like diverged draws: `Stage1Config.exclude_step_artefacts` (`TrainingStore.in_use`, every row pool).
+**Step 3: step artefacts.** New status `integrator`: a fixed point stable in continuous time that the simulator's map does not hold (the model's own modes, or Balloon-Windkessel's at an extreme resting flow). Euler's stable region lies inside Re λ < 0, so the step can only destabilise; this status is exactly the set of draws the step, not the model, makes unstable. Such draws are excluded like diverged draws: `Stage1Config.exclude_step_artefacts` (`TrainingStore.in_use`, every row pool).
 
 **The store patched** (120 jobs, 51 CPU-h; `analytic_features.py --patch`, `pack_analytic.py --patch`; old status and decay kept as `analytic_{status,decay}_v1.npy`). Only rows without a stable answer were recomputed (6.9%).
 

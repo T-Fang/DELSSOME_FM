@@ -91,7 +91,7 @@ behaviour above, so existing corpora are reproduced unchanged:
                               the flat prior (`_in_range`), so the cards keep their structure
                               and no extra random number is drawn.
 
-    term_prior "anchored"     the model's resting point is drawn first and gamma, w, I, the
+    term_prior "anchored"     the model's fixed point is drawn first and gamma, w, I, the
                               bias of a variable with no term and every gain are solved for
                               it (spec/anchor.py; third pilot, generation.md §14). The gains
                               are then the model's (`sample_model`), which `gain_prior`
@@ -105,7 +105,7 @@ behaviour above, so existing corpora are reproduced unchanged:
     observable_rest "bold"    anchored only (fourth pilot): under Balloon-Windkessel the
                               resting observable o* must leave the resting flow
                               1 + o* / BW_ELIMINATION at BW_MIN_REST_FLOW or more; otherwise
-                              a new resting point is drawn (anchor.py `accept`). The flow is
+                              a new fixed point is drawn (anchor.py `accept`). The flow is
                               negative for o* < -0.41, where the hemodynamic state is
                               undefined and the simulation diverges.
     ratio_prior "upper"       anchored only (full corpus, 2026-11-11): a channel's ratio is
@@ -167,7 +167,7 @@ OBSERVABLE_RESTS = ("free", "bold")
 BW_ELIMINATION = 0.41            # 1/s, sim/observe.py GAMMA: resting flow = 1 + o* / 0.41
 BW_MIN_REST_FLOW = 0.5           # observable_rest "bold": smallest resting flow (o* >= -0.205)
 NOISE_LOG10 = (-3.0, 0.0)        # sigma / ModelSample.noise_level, a draw's noise level
-ANCHOR_TAG = 7                   # rng stream [seed, stream, index, ANCHOR_TAG] of the resting point
+ANCHOR_TAG = 7                   # rng stream [seed, stream, index, ANCHOR_TAG] of the fixed point
 LOOP_RATIO_LOG10 = (-1.0, 2.0)   # gain_prior "loop": |gamma_v| G SC_ROW_SUM / |L_vv|, channel into u^v
 TERM_GAIN_LOG10 = (-1.0, 1.0)    # term_prior "scaled": |gamma_v| / |L_vv|
 WEIGHT_LOG10 = (-1.0, 2.0)       # term_prior "scaled": |w_vu|

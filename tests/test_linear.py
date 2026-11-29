@@ -190,7 +190,7 @@ def test_a_mode_faster_than_eulers_limit_is_the_integrators():
 def test_a_saturated_transfer_gets_a_finite_jacobian():
     """dx = -x + logistic(x - 1000): the logistic is saturated (value and slope 0 within
     float64), but autodiff's chain rule through 1 / (1 + exp(1000 - x)) gives inf * 0 = NaN.
-    The tool must still find the resting point x* = 0 and its decay rate 1/s."""
+    The tool must still find the fixed point x* = 0 and its decay rate 1/s."""
     from delssome_fm.spec.card import Gate, Nonlinear
     card = ModelCard(
         name="saturated", states=("x",), linear=((Coef(1.0),),), bias=(None,),

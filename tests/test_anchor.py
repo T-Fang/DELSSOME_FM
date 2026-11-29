@@ -79,7 +79,7 @@ def test_an_anchored_card_rests_at_its_resting_state():
     assert checked > 100
 
 
-def test_the_resting_point_is_inside_its_priors_and_the_ratio_is_the_effective_loop():
+def test_the_fixed_point_is_inside_its_priors_and_the_ratio_is_the_effective_loop():
     sites = set()
     for m in MODELS:
         if m.anchor == "unsolved":
@@ -192,7 +192,7 @@ def test_nominal_levels_stay_in_their_window():
 def test_bold_rest_keeps_the_resting_flow_positive():
     """observable_rest bold: a Balloon-Windkessel model anchored at a stable point has a
     resting flow of at least BW_MIN_REST_FLOW; a model observed directly, or one whose free
-    resting point already satisfied it, is the same model as without the option."""
+    fixed point already satisfied it, is the same model as without the option."""
     from delssome_fm.sim.observe import GAMMA
     from delssome_fm.spec.sampler import BW_ELIMINATION, BW_MIN_REST_FLOW
     assert BW_ELIMINATION == GAMMA
