@@ -85,9 +85,10 @@ def report_data(store_dir: Path, rows: np.ndarray, r: dict, fc_avg, cdf_avg,
         true_mean.append(fc_true.mean(axis=1))
     true_mean_fc = np.concatenate(true_mean)
     coupled = true_mean_fc > COUPLED_THRESHOLD
-    realistic = coupled & (true_mean_fc < 0.9)
+    defined = np.isfinite(r["corr"])      # not where the analytic FC is constant (exactly 0)
+    realistic = coupled & (true_mean_fc < 0.9) & defined
     order = np.flatnonzero(realistic)[np.argsort(r["corr"][realistic])]
-    uncoupled = np.flatnonzero(~coupled)[np.argsort(r["corr"][~coupled])]
+    uncoupled = np.flatnonzero(~coupled & defined)[np.argsort(r["corr"][~coupled & defined])]
     picks = [order[int(q * (len(order) - 1))] for q in (0.1, 0.5, 0.9)]
     picks.append(uncoupled[len(uncoupled) // 2])
     ex = rows[picks]
@@ -233,8 +234,9 @@ def table(args) -> None:
     lines = ["# Analytic-only baseline vs the anchored runs (architecture.md §7.18)", "",
              "The analytic-only baseline predicts every statistic from the linearised network "
              "(FC, FCD from 4 surrogate series, regional mean/SD/node strength/lag-1, skewness "
-             "and kurtosis 0, FC moments of the analytic FC). It answers only rows with a stable "
-             "fixed point; all methods below are scored on exactly those rows. MSE in z-scored "
+             "and kurtosis 0, FC moments of the 4 surrogate series' FC). It answers only rows with "
+             "a stable fixed point; all methods below are scored on exactly those rows. Where its "
+             "FC is exactly 0 (uncoupled), 1−r is undefined and left out of its medians. MSE in z-scored "
              "units of the anchored store (raw CDF for the FCD); cost terms are medians over "
              "coupled (simulated mean FC > 0.05) and uncoupled rows.", ""]
     lines += ["## Coverage", "", "| split | rows | with an answer | unstable | none | "

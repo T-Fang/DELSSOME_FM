@@ -1,20 +1,25 @@
 """The analytic-only baseline (architecture.md §7.18): the linearised network's statistics
 (train/analytic.py) taken as the prediction and scored like a stage-1 model.
 
-Per row with an analytic answer (`covered_rows`: status stable, FC, FCD and regional
-statistics finite), the prediction of each target group in the store's units:
+Per row with an analytic answer (`covered_rows`: status stable, FC, FCD, regional statistics
+and surrogate FC moments finite), the prediction of each target group in the store's units:
 
     pairwise    analytic_pairwise (stable arctanh of the analytic FC)
     regional    pack.transform_regional(analytic_regional): mean and SD of the observed signal
                 at the fixed point, skewness and excess kurtosis 0 (a Gaussian process), node
                 strength of the analytic FC, correlation over one frame
-    fc_moments  pack.transform_fc_moments of the mean, SD and skewness of the analytic FC
+    fc_moments  pack.transform_fc_moments of the mean, SD and skewness of the FC of each
+                surrogate series (analytic_fc_moments), averaged over the surrogates: like the
+                FCD, finite-sample statistics (the analytic FC is the population FC; an
+                uncoupled network's FC spread is sampling noise, and the analytic FC of 5.5% of
+                stable rows is exactly 0)
     fcd         analytic_fcd, the mean CDF of the surrogate series
 
 z-scored with the store's normalisation, as a stage-1 model's prediction is. `row_metrics`
 returns the arrays of train/evaluate.row_metrics, so evaluate.summarise_rows summarises them
 and they compare row for row with a trained run's (scripts/row_metrics_dump.py). Rows without
-an answer have no baseline prediction: under the working policy they are simulated.
+an answer have no baseline prediction: under the working policy they are simulated. Where
+the analytic FC is constant (exactly 0) its 1 - r is undefined (NaN; medians skip it).
 """
 
 from __future__ import annotations
@@ -23,7 +28,7 @@ from pathlib import Path
 
 import numpy as np
 
-from delssome_fm.train.analytic import REGIONAL, STATUS_CODE
+from delssome_fm.train.analytic import MOMENTS, REGIONAL, STATUS_CODE
 from delssome_fm.train.pack import transform_fc_moments, transform_regional
 from delssome_fm.train.report import cost_terms
 
@@ -31,12 +36,12 @@ COUPLED_THRESHOLD = 0.05      # Stage1Config.coupled_threshold of every anchored
 
 
 def covered_rows(store_dir: Path, split: str, block: int = 50_000) -> np.ndarray:
-    """Store rows of `split` with an analytic answer: stable, with finite analytic FC, FCD and
-    regional statistics."""
+    """Store rows of `split` with an analytic answer: stable, with finite analytic FC, FCD,
+    regional statistics and surrogate FC moments."""
     root = Path(store_dir) / split
     status = np.load(root / "analytic_status.npy")
     arrays = [np.load(root / f"{k}.npy", mmap_mode="r")
-              for k in ("analytic_pairwise", "analytic_fcd", REGIONAL)]
+              for k in ("analytic_pairwise", "analytic_fcd", REGIONAL, MOMENTS)]
     ok = status == STATUS_CODE["stable"]
     for a in arrays:
         if len(a) != len(status):
@@ -55,6 +60,12 @@ def fc_moments_of(pairwise: np.ndarray) -> np.ndarray:
     return np.stack([v.mean(axis=1), np.sqrt(var), (c ** 3).mean(axis=1) / var ** 1.5], axis=1)
 
 
+def surrogate_fc_moments(moments: np.ndarray) -> np.ndarray:
+    """(R, S, 3) raw FC moments of S surrogate series -> (R, 3) the mean of their transformed
+    values (pack.transform_fc_moments)."""
+    return transform_fc_moments(moments).astype(np.float64).mean(axis=1)
+
+
 def predictions(store_dir: Path, split: str, rows: np.ndarray) -> dict[str, np.ndarray]:
     """The baseline's prediction of each target group at `rows` (sorted, covered), in the
     store's units before z-scoring: pairwise (R, E), regional (R, N, 6), fc_moments (R, 3),
@@ -63,7 +74,7 @@ def predictions(store_dir: Path, split: str, rows: np.ndarray) -> dict[str, np.n
     load = lambda k: np.asarray(np.load(root / f"{k}.npy", mmap_mode="r")[rows])   # noqa: E731
     pairwise = load("analytic_pairwise")
     out = {"pairwise": pairwise, "regional": transform_regional(load(REGIONAL)),
-           "fc_moments": transform_fc_moments(fc_moments_of(pairwise)),
+           "fc_moments": surrogate_fc_moments(load(MOMENTS)),
            "fcd": load("analytic_fcd")}
     for k, v in out.items():
         if not np.isfinite(v).all():
