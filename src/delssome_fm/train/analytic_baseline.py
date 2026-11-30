@@ -35,9 +35,19 @@ from delssome_fm.train.report import cost_terms
 COUPLED_THRESHOLD = 0.05      # Stage1Config.coupled_threshold of every anchored run
 
 
+LAG1_BOUND = 1.0 + 1e-6       # |autocorrelation| <= 1, up to rounding
+
+
 def covered_rows(store_dir: Path, split: str, block: int = 50_000) -> np.ndarray:
-    """Store rows of `split` with an analytic answer: stable, with finite analytic FC, FCD,
-    regional statistics and surrogate FC moments."""
+    """Store rows of `split` with a valid analytic answer: `finite_rows` that are not
+    `invalid_rows`."""
+    finite = finite_rows(store_dir, split, block)
+    return np.setdiff1d(finite, invalid_rows(store_dir, split, finite, block))
+
+
+def finite_rows(store_dir: Path, split: str, block: int = 50_000) -> np.ndarray:
+    """Store rows of `split` that are stable with finite analytic FC, FCD, regional statistics
+    and surrogate FC moments."""
     root = Path(store_dir) / split
     status = np.load(root / "analytic_status.npy")
     arrays = [np.load(root / f"{k}.npy", mmap_mode="r")
@@ -50,6 +60,18 @@ def covered_rows(store_dir: Path, split: str, block: int = 50_000) -> np.ndarray
             x = np.asarray(a[s:s + block])
             ok[s:s + block] &= np.isfinite(x.reshape(len(x), -1)).all(axis=1)
     return np.flatnonzero(ok)
+
+
+def invalid_rows(store_dir: Path, split: str, rows: np.ndarray, block: int = 50_000,
+                 ) -> np.ndarray:
+    """The `rows` whose analytic regional statistics break a bound every stationary process
+    keeps: a lag-1 autocorrelation outside [-1, 1]. sim/linear.py does not check the residual
+    of the covariance equation; where the solve failed (relative residual ~3e2 in a test row
+    at map radius 0.9993) or lost precision, this is where it shows (architecture.md §7.18)."""
+    reg = np.load(Path(store_dir) / split / f"{REGIONAL}.npy", mmap_mode="r")
+    bad = [r for s in range(0, len(rows), block) for r in rows[s:s + block][
+        (np.abs(np.asarray(reg[rows[s:s + block]])[..., 5]) > LAG1_BOUND).any(axis=1)]]
+    return np.asarray(bad, dtype=np.int64)
 
 
 def fc_moments_of(pairwise: np.ndarray) -> np.ndarray:

@@ -953,3 +953,59 @@ Reference stores (`analytic_reference.py`, old status kept in `outputs/reference
 The patched features help a little (total −0.01 to −0.03); leaving out the 3.4% step artefacts lowers the MSE total by 8–12% for every run: they are among the hardest rows, as targets the integrator rather than the model produced. The runs were trained with them; whether training without them helps is a retraining question.
 
 Leaving out step artefacts, 20,000 test rows (`reference_variants_noartefact.npz`): 2.3% of the remaining rows, 4.3% of their coupled rows (183), have no analytic answer. Coupled rows with an answer / without one, FC + FCD in the heads: recall 0.94 / 0.54, 1 − r 0.097 / 0.703, KS 0.099 / 0.612 (baseline: 0.73 / 0.47, 0.211 / 0.727, 0.375 / 0.705). Random draws of the cards without step artefacts, FC + FCD in the heads: coupled recall MFM 0.84, FIC 0.91, Hopf 1.00; KS 0.07, 0.07, 0.14; Hopf's uncoupled draws called coupled 0.19.
+
+### 7.18 The analytic-only baseline (2026-11-30)
+
+**What it is** (project lead, 2026-11-30: "treat pure analytic solutions only as another baseline"). The linearised network (§7.14) predicts every stage-1 target, and the prediction is scored exactly as a trained run's (`train/analytic_baseline.py`, `scripts/analytic_baseline_report.py`; same z-scoring, same `evaluate.summarise_rows`):
+
+| target | analytic prediction |
+|---|---|
+| FC | the analytic FC (population correlation of the stationary linear process) |
+| FCD | the mean FCD CDF of 4 surrogate Gaussian series (`analytic_fcd`, §7.15) |
+| regional | mean = observed signal at the fixed point (BOLD steady state under Balloon-Windkessel); SD = $\sqrt{\mathrm{diag}(C S C^\top)}$; skewness and excess kurtosis 0 (Gaussian); node strength of the analytic FC; lag-1 correlation $\mathrm{diag}(C M^n S C^\top)/\mathrm{var}$ over one frame ($n$ steps) (`linear.regional_statistics`) |
+| FC moments | mean, SD and skewness of the FC of each of the same 4 surrogate series, transformed and averaged |
+
+FC moments come from the surrogates, not the analytic FC, because they are finite-sample statistics: an uncoupled network's FC spread is sampling noise, which the population FC does not have (in 5.5% of stable rows it is exactly 0, so its SD is 0). This is a design choice; the analytic FC would give the population moments.
+
+Two new passes over the stable rows of val and test: `analytic_features.py --regional` (100 jobs) and `--moments` (100 jobs, 4 surrogates, the seeds of `analytic_fcd`), packed by `pack_analytic.py --regional / --moments` into `analytic_regional.npy` and `analytic_fc_moments.npy` (float64; `pack_stable` refuses a chunk in another dtype: 93 regional chunks first written in float32 had tiny fixed-point means and two SDs underflowed to 0, and were recomputed). About 120 CPU-h in all. Train has neither array.
+
+**Coverage.** The baseline answers a row only where the fixed point is stable and every statistic is finite and valid; all methods are scored on exactly those rows.
+
+| split | rows | with an answer | unstable | none | no variance | step artefact |
+|---|---|---|---|---|---|---|
+| val | 619,477 | 583,446 (94.2%) | 1.2% | 0.8% | 0.09% | 3.6% |
+| test | 616,459 | 581,548 (94.3%) | 1.4% | 0.8% | 0.07% | 3.4% |
+
+Besides the statuses, 74 / 108 stable rows (val / test) have no answer: 36 / 88 lose it on recomputation (status `integrator`, `none` or `no variance` under the current `sim/linear.py`; the stored status predates the contraction check of the hemodynamic map; 4 test rows with a variance at round-off level are `no variance` in one pass and not in the other, run on other nodes), 38 / 17 have no finite surrogate statistics (float32 overflow of a huge variance, or an undefined FCD window), and **3 test rows have an invalid answer**: a lag-1 autocorrelation outside [−1, 1] (`analytic_baseline.invalid_rows`). In the worst (row 339407, lag-1 −7,328) the covariance equation's relative residual is 3e2 (a correct solve: 1e-15; condition number 8e19, map radius 0.9993): `solve_discrete_lyapunov` failed without raising, and `sim/linear.py` does not check the residual. That row alone made the test regional MSE 2.62 instead of 0.34. Whether to add a residual check to `sim/linear.py` (it would change stored statuses) is open.
+
+**Test, rows with an answer** (581,548 rows, 118,793 coupled; cost terms are medians over coupled rows; full table with val and every run: `outputs/report_anchored/analytic_baseline_table.md`):
+
+| method | regional | FC | FCD | FC moments | MSE total | R² FC | 1 − r | d | KS |
+|---|---|---|---|---|---|---|---|---|---|
+| **analytic only** | **0.340** | 0.397 | 0.002 | 0.198 | 0.937 | 0.388 | **0.092** | **0.007** | **0.092** |
+| no analytic input | 0.466 | 0.470 | 0.011 | 0.416 | 1.363 | 0.275 | 0.211 | 0.045 | 0.365 |
+| FC + FCD, heads | 0.481 | 0.296 | 0.002 | 0.465 | 1.243 | 0.544 | 0.094 | 0.007 | 0.102 |
+| FC + FCD, tokens | 0.423 | 0.274 | 0.001 | **0.133** | **0.832** | 0.577 | 0.151 | 0.007 | 0.093 |
+| FC + FCD, both | 0.449 | **0.266** | 0.002 | 0.139 | 0.856 | **0.590** | 0.093 | 0.007 | 0.094 |
+
+- **Cost terms: the baseline is as good as the best run** (0.092 / 0.007 / 0.092 against 0.093 / 0.007 / 0.094). Where the linearisation applies, the trained networks add nothing to the three cost terms.
+- **Regional statistics: the baseline is better than every run** (0.34 against 0.42–0.48), although it sets skewness and kurtosis to 0. By column (test, z²): skewness 0.91 and kurtosis 0.86 are 87% of its regional error; mean 0.016, SD 0.023, lag-1 0.013 (nearly exact), node strength 0.23.
+- **FC MSE: the runs with analytic inputs are better** (0.27–0.30 against 0.40), and the difference is in the slowest models: rows whose map decays slower than 0.02/s (time constant > 50 s against an 864-s series; 3.4% of rows) carry 72% of the baseline's FC error (8.4 z² against 4.9 for FC + FCD both). Above 0.1/s the baseline equals the best run (0.099 vs 0.095 at 0.1–1/s, 0.045 vs 0.042 above). The finite simulation, started near but not at the fixed point, has a sample FC the population FC does not describe; the networks learn it. The cost terms are medians and do not see these rows.
+- **FC moments**: the token runs are better (0.13–0.15 against 0.20; coupled rows 0.44 against 0.77); the heads-only runs worse (0.47).
+
+**Rows without an answer** (test 34,911, 11,297 coupled) have no baseline prediction (the working policy simulates them, §7.17). Every run is poor there: MSE total 10.0–12.2 against 0.83–1.36 on the answered rows, coupled 1 − r 0.68–0.72.
+
+**Reference models at their fitted sets** (median 1 − r / d / KS against simulation repeat 0):
+
+| method | MFM | FIC | Hopf |
+|---|---|---|---|
+| a second simulation (noise floor) | 0.07 / 0.01 / 0.10 | 0.06 / 0.03 / 0.14 | 0.05 / 0.03 / 0.16 |
+| **analytic only** | 0.03 / 0.01 / 0.09 | 0.04 / 0.06 / 0.15 | 0.02 / 0.02 / 0.13 |
+| FC + FCD, heads | 0.03 / 0.01 / 0.13 | 0.04 / 0.05 / 0.19 | 0.02 / 0.02 / 0.14 |
+| FC + FCD, both | 0.04 / 0.01 / 0.13 | 0.04 / 0.06 / 0.15 | 0.02 / 0.02 / 0.13 |
+
+The baseline is at the noise floor on all three models (1 − r below it: the analytic FC has no sampling noise); FIC's d spreads wider (interquartile 0.02–0.28 against 0.01–0.07 for a second simulation): the ridge of §7.13.
+
+**Regime call** (predicted mean FC > 0.05; recall of coupled / uncoupled rows with an answer): synthetic test 0.92 / 0.99 (runs with analytic inputs 0.93 / 0.99; no analytic input 0.74 / 0.95); every fitted and scrambled MFM, FIC and Hopf set right; random draws MFM 0.86 / 1.00 (runs 0.86–0.93), FIC **0.93** / 0.99 (runs 0.83–0.85), Hopf 0.99 / 0.82 (runs 1.00 / 0.79–0.81).
+
+**What it means.** Of what stage 1 is asked to predict, the trained networks add to the linearisation only where it does not apply: in slow models (finite-sample FC), in non-Gaussian regional shape (skewness, kurtosis, which no run predicts well either), and in rows without an answer, where they are poor. Files: `outputs/report_sinh/analytic_only/` (per-row metrics, `coverage.json`, `report_data.npz`, `comparison.npz`, `reference_variants.npz`, `figures/`); the runs' per-row metrics `outputs/report_sinh/<run>/row_metrics_{val,test}.npz` (`scripts/row_metrics_dump.py`).

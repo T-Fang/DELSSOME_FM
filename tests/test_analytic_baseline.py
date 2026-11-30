@@ -12,7 +12,8 @@ from delssome_fm.train.analytic import (MOMENTS, REGIONAL, STATUS_CODE,  # noqa:
                                         moment_models, pack_regional, pack_stable,
                                         regional_models, write_chunk)
 from delssome_fm.train.analytic_baseline import (covered_rows, fc_moments_of,  # noqa: E402
-                                                 row_metrics, surrogate_fc_moments)
+                                                 finite_rows, invalid_rows, row_metrics,
+                                                 surrogate_fc_moments)
 from delssome_fm.train.evaluate import summarise_rows  # noqa: E402
 from delssome_fm.train.pack import transform_fc_moments  # noqa: E402
 
@@ -72,3 +73,14 @@ def test_row_metrics_vanish_where_the_baseline_is_the_simulation(store):
     assert np.allclose(exact["fc_moments"], 0, atol=1e-6)
     assert np.allclose(exact["mean"], 0, atol=1e-6) and np.allclose(exact["ks"], 0, atol=1e-6)
     assert np.allclose(exact["corr"], 0, atol=1e-6)
+
+
+def test_rows_with_an_autocorrelation_outside_its_bound_are_not_covered(store):
+    rows = covered_rows(store, "train")
+    root = store / "train"
+    reg = np.load(root / f"{REGIONAL}.npy")
+    reg[rows[0], 3, 5] = -7.5          # a lag-1 autocorrelation no process has
+    np.save(root / f"{REGIONAL}.npy", reg)
+    assert list(invalid_rows(store, "train", rows)) == [rows[0]]
+    assert np.array_equal(covered_rows(store, "train"), rows[1:])
+    assert np.array_equal(finite_rows(store, "train"), rows)

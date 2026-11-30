@@ -29,7 +29,8 @@ import numpy as np
 
 from delssome_fm.config import ReferenceEvalConfig, TrainingDataConfig, load_config
 from delssome_fm.train.analytic import STATUS_CODE
-from delssome_fm.train.analytic_baseline import COUPLED_THRESHOLD, covered_rows, row_metrics
+from delssome_fm.train.analytic_baseline import (COUPLED_THRESHOLD, finite_rows, invalid_rows,
+                                                 row_metrics)
 from delssome_fm.train.data import Composition, TrainingStore, subset_rows
 from delssome_fm.train.evaluate import summarise_rows
 from delssome_fm.train.report import cost_terms
@@ -131,12 +132,14 @@ def reference_comparison(store_dir: Path, name: str, fc_avg, cdf_avg) -> dict:
     return out
 
 
-def regime_rows(root: Path, rows: np.ndarray) -> dict[str, np.ndarray]:
-    """As train/report.regime_rows for the baseline; rows without an analytic answer (status
-    not stable, or non-finite FC) get NaN prediction and terms, and `answered` False."""
+def regime_rows(root: Path, rows: np.ndarray, invalid: np.ndarray = ()) -> dict[str, np.ndarray]:
+    """As train/report.regime_rows for the baseline; rows without a valid analytic answer
+    (status not stable, non-finite FC, or among `invalid`) get NaN prediction and terms, and
+    `answered` False."""
     status = np.load(root / "analytic_status.npy")[rows]
     pred = np.load(root / "analytic_pairwise.npy", mmap_mode="r")[rows]
-    answered = (status == STATUS_CODE["stable"]) & np.isfinite(pred).all(axis=1)
+    answered = ((status == STATUS_CODE["stable"]) & np.isfinite(pred).all(axis=1)
+                & ~np.isin(rows, invalid))
     fc_true = raw_fc(np.load(root / "pairwise.npy", mmap_mode="r")[rows])
     out = {"true_mean_fc": fc_true.mean(1), "pred_mean_fc": np.full(len(rows), np.nan),
            "answered": answered, **{k: np.full(len(rows), np.nan) for k in TERMS}}
@@ -173,13 +176,17 @@ def data(args) -> None:
     ref_cfg = load_config(args.reference_config, ReferenceEvalConfig)
     args.out.mkdir(parents=True, exist_ok=True)
     fc_avg, cdf_avg = training_average(store)
-    coverage = {}
+    coverage, invalid = {}, {}
     for split in ("val", "test"):
-        rows = covered_rows(store, split)
+        finite = finite_rows(store, split)
+        invalid[split] = invalid_rows(store, split, finite)
+        rows = np.setdiff1d(finite, invalid[split])
         r = row_metrics(store, split, rows)
         np.savez(args.out / f"row_metrics_{split}.npz", checkpoint="analytic only", rows=rows, **r)
         status = np.load(store / split / "analytic_status.npy")
         coverage[split] = {"rows": int(len(status)), "covered": int(len(rows)),
+                           "invalid": int(len(invalid[split])),
+                           "invalid_rows": invalid[split].tolist(),
                            **{name: int((status == code).sum())
                               for name, code in STATUS_CODE.items()}}
         print(split, json.dumps(coverage[split]),
@@ -196,14 +203,15 @@ def data(args) -> None:
     # regime call: the synthetic test sample of reference_variants_compare.py and each variant
     n_test = len(np.load(store / "test" / "model.npy", mmap_mode="r"))
     splits = {"synthetic_test": (store / "test", np.sort(np.random.default_rng(0).choice(
-        np.arange(n_test), VARIANT_TEST_ROWS, replace=False)))}
+        np.arange(n_test), VARIANT_TEST_ROWS, replace=False)), invalid["test"])}
     for name in ref_cfg.models:
         for v in ("r0", "scrambled", "random"):
             root = ref_cfg.output_dir / "store" / f"{name}_{v}"
-            splits[f"{name}_{v}"] = (root, np.arange(len(np.load(root / "model.npy", mmap_mode="r"))))
+            splits[f"{name}_{v}"] = (root, np.arange(len(np.load(root / "model.npy", mmap_mode="r"))),
+                                     np.array([], np.int64))
     arrays, table = {}, {}
-    for split, (root, rows) in splits.items():
-        r = regime_rows(root, rows)
+    for split, (root, rows, bad) in splits.items():
+        r = regime_rows(root, rows, bad)
         arrays.update({f"{split}_{k}": v for k, v in r.items()})
         table[split] = {"answered_share": float(r["answered"].mean()), **regime_summary(r)}
         print(split, json.dumps({k: round(v, 3) if isinstance(v, float) else v
@@ -235,15 +243,18 @@ def table(args) -> None:
              "The analytic-only baseline predicts every statistic from the linearised network "
              "(FC, FCD from 4 surrogate series, regional mean/SD/node strength/lag-1, skewness "
              "and kurtosis 0, FC moments of the 4 surrogate series' FC). It answers only rows with "
-             "a stable fixed point; all methods below are scored on exactly those rows. Where its "
+             "a stable fixed point and a valid answer (an invalid answer: a regional lag-1 "
+             "autocorrelation outside [−1, 1], where the covariance solve failed or lost "
+             "precision); all methods below are scored on exactly those rows. Where its "
              "FC is exactly 0 (uncoupled), 1−r is undefined and left out of its medians. MSE in z-scored "
              "units of the anchored store (raw CDF for the FCD); cost terms are medians over "
              "coupled (simulated mean FC > 0.05) and uncoupled rows.", ""]
-    lines += ["## Coverage", "", "| split | rows | with an answer | unstable | none | "
-              "no variance | step artefact |", "|---|---|---|---|---|---|---|"]
+    lines += ["## Coverage", "", "| split | rows | with an answer | invalid answer | unstable | "
+              "none | no variance | step artefact |", "|---|---|---|---|---|---|---|---|"]
     for split, c in coverage.items():
         n = c["rows"]
         lines.append(f"| {split} | {n:,} | {c['covered']:,} ({c['covered'] / n:.1%}) | "
+                     f"{c['invalid']:,} | "
                      f"{c['unstable'] / n:.1%} | {c['none'] / n:.1%} | {c['no_variance'] / n:.2%} | "
                      f"{c['integrator'] / n:.1%} |")
     cols = ["regional", "pairwise", "fcd", "fc_moments", "total", "r2_pairwise",
