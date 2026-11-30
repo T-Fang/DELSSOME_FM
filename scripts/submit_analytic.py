@@ -39,6 +39,8 @@ def main() -> None:
                       "stable answer only (scripts/analytic_features.py --patch)")
     mode.add_argument("--regional", action="store_true", help="the regional statistics of the "
                       "stable rows (scripts/analytic_features.py --regional)")
+    mode.add_argument("--moments", action="store_true", help="the FC moments of the stable "
+                      "rows' surrogate series (scripts/analytic_features.py --moments)")
     p.add_argument("--code-dir", type=Path, default=None,
                    help="run from this checkout (git worktree) instead of the live repository")
     p.add_argument("--submit", action="store_true", help="actually submit (default: dry run)")
@@ -50,8 +52,9 @@ def main() -> None:
     stop = n if args.stop is None else args.stop
     if not 0 <= args.first < stop <= n:
         p.error(f"models {args.first}..{stop - 1} outside the split's 0..{n - 1}")
-    folder = "analytic_patch" if args.patch else "analytic_regional" if args.regional else "analytic"
-    flag = " --patch" if args.patch else " --regional" if args.regional else ""
+    flag = next((f" --{k}" for k in ("patch", "regional", "moments") if getattr(args, k)), "")
+    folder = {"": "analytic", " --patch": "analytic_patch", " --regional": "analytic_regional",
+              " --moments": "analytic_moments"}[flag]
     prefix = ENV
     if args.code_dir is not None:
         code = args.code_dir.resolve()
@@ -70,7 +73,7 @@ def main() -> None:
         requests.append((f"{prefix} python scripts/analytic_features.py --config {args.config} "
                          f"--corpus-config {args.corpus_config} --split {args.split} "
                          f"--first {a} --stop {b} --surrogates {args.surrogates}{flag}",
-                         f"{'regional' if args.regional else 'analytic'}_{args.split}_{a}",
+                         f"{flag.strip(' -') or 'analytic'}_{args.split}_{a}",
                          resources))
     submit_batch(requests, load_config(args.cluster_config, ClusterConfig),
                  dry_run=not args.submit)

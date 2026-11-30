@@ -6,9 +6,10 @@ import shutil
 import numpy as np
 import pytest
 
-from delssome_fm.train.analytic import (ARRAYS, REGIONAL, STATUS_CODE, analytic_models,
-                                        pack_analytic, pack_regional, patch_analytic,
-                                        patch_targets, regional_models, write_chunk)
+from delssome_fm.train.analytic import (ARRAYS, MOMENTS, REGIONAL, STATUS_CODE, analytic_models,
+                                        moment_models, pack_analytic, pack_regional, pack_stable,
+                                        patch_analytic, patch_targets, regional_models,
+                                        write_chunk)
 
 
 def test_rows_do_not_depend_on_the_chunking_and_pack_round_trips(tiny_store_sinh, tmp_path):
@@ -117,3 +118,35 @@ def test_regional_statistics_of_the_stable_rows_pack_and_agree_with_the_fc(tiny_
     np.testing.assert_allclose(regional[stable][..., 4], full.sum(2) / (n - 1), atol=1e-5)
     assert (regional[stable][..., 1] > 0).all()
     assert (np.abs(regional[stable][..., 5]) <= 1).all()
+
+
+def test_surrogate_fc_moments_do_not_depend_on_the_chunking_and_track_the_analytic_fc(
+        tiny_analytic_store, tmp_path):
+    """The FC moments of each stable row's surrogates: the same in any chunking, finite for
+    every stable row after packing, and, where the slowest mode decays within a few seconds
+    (the 864-s scan then samples it many times), their mean FC is the analytic FC's mean up
+    to sampling noise. A slower common mode is missed by a finite sample (the tiny sinh
+    corpus has rates down to 1e-4/s), as by a simulation."""
+    cfg, corpus_cfg, sim_cfg = tiny_analytic_store
+    store = tmp_path / "store"
+    shutil.copytree(cfg.store_dir, store)
+    with np.load(store / "train" / "models.npz") as m:
+        n_models = len(m["index"])
+    whole = moment_models(corpus_cfg, sim_cfg, store, "train", 0, n_models, 2)
+    cut = n_models // 2
+    parts = [moment_models(corpus_cfg, sim_cfg, store, "train", a, b, 2)
+             for a, b in ((0, cut), (cut, n_models))]
+    for k in whole:
+        np.testing.assert_array_equal(whole[k], np.concatenate([p[k] for p in parts]))
+    write_chunk(store, "train", 0, n_models, whole, 2, folder="analytic_moments")
+    summary = pack_stable(store, "train", "analytic_moments")
+    stable = np.load(store / "train" / "analytic_status.npy") == STATUS_CODE["stable"]
+    assert summary["stable_rows"] == int(stable.sum())
+    moments = np.load(store / "train" / f"{MOMENTS}.npy")
+    assert moments.shape[1:] == (2, 3)
+    assert np.isfinite(moments[stable]).all() and np.isnan(moments[~stable]).all()
+    assert (moments[stable][..., 1] > 0).all()
+    fast = stable & (np.load(store / "train" / "analytic_decay.npy") > 0.5)
+    assert fast.sum() >= 3
+    analytic_mean = np.tanh(np.load(store / "train" / "analytic_pairwise.npy")[fast]).mean(1)
+    np.testing.assert_allclose(moments[fast][..., 0].mean(1), analytic_mean, atol=0.05)

@@ -37,8 +37,16 @@ whose packed status is stable, `regional_models` recomputes the linearisation an
                                    float64: in a few rows (0.005%) the linearised SD exceeds
                                    float32's range (architecture.md §7.18)
 
-in chunks under <store>/analytic_regional/<split>/; `pack_regional` writes the array and
-analytic_regional_summary.json (how many stable rows were recomputed as stable; a row whose
+and `moment_models` (chunks under <store>/analytic_moments/<split>/)
+
+    analytic_fc_moments  f64 (S, 3)  mean, SD and skewness of the FC of each of the S surrogate
+                                     series that gave analytic_fcd (the same random numbers):
+                                     the FC moments are finite-sample statistics (an uncoupled
+                                     network's FC spread is sampling noise), which the analytic
+                                     FC alone does not give
+
+in chunks under <store>/analytic_regional/<split>/; `pack_stable` writes either array and
+<array>_summary.json (how many stable rows were recomputed as stable; a row whose
 recomputed variance is no longer positive, a borderline "no_variance" row, gets NaN).
 """
 
@@ -56,7 +64,8 @@ from delssome_fm.config import CorpusConfig, SimConfig
 from delssome_fm.sim.corpus import SPLIT_STREAM, model_sample
 from delssome_fm.sim.integrate import rescale_sc
 from delssome_fm.sim.linear import LinearModel, analytic_fc, regional_statistics, surrogate
-from delssome_fm.sim.summary import fcd_levels, stable_arctanh, summarize
+from delssome_fm.sim.summary import (fc_moments, fcd_levels, functional_connectivity,
+                                     stable_arctanh, summarize)
 from delssome_fm.spec.card import ModelCard
 from delssome_fm.spec.compile import compile_card
 
@@ -64,8 +73,9 @@ ANALYTIC_TAG = 8          # random stream [seed, split, index, 8, draw, surrogat
 STATUS_CODE = {"stable": 0, "unstable": 1, "none": 2, "no_variance": 3, "integrator": 4}
 ARRAYS = ("analytic_status", "analytic_decay", "analytic_pairwise", "analytic_fcd")
 REGIONAL = "analytic_regional"
-REGIONAL_ARRAYS = ("regional_status", REGIONAL)
-FOLDERS = ("analytic", "analytic_patch", "analytic_regional")   # chunk folders of a store
+MOMENTS = "analytic_fc_moments"
+STABLE_PASSES = {"analytic_regional": REGIONAL, "analytic_moments": MOMENTS}  # folder -> array
+FOLDERS = ("analytic", "analytic_patch", *STABLE_PASSES)            # chunk folders of a store
 
 
 def analytic_models(corpus_cfg: CorpusConfig, sim_cfg: SimConfig, store_dir: Path, split: str,
@@ -99,6 +109,33 @@ def regional_models(corpus_cfg: CorpusConfig, sim_cfg: SimConfig, store_dir: Pat
         if status == "stable":
             out[REGIONAL][k] = regional_statistics(lin, linear.observed_mean(lin), sim_cfg)
     return out
+
+
+def moment_models(corpus_cfg: CorpusConfig, sim_cfg: SimConfig, store_dir: Path, split: str,
+                  first: int, stop: int, n_surrogates: int) -> dict[str, np.ndarray]:
+    """MOMENTS (module docstring) of the rows of store models first..stop-1 whose packed
+    analytic_status is stable, with `row` and the recomputed status (`regional_status`)."""
+    status = np.load(Path(store_dir) / split / "analytic_status.npy")
+    rows, _, _, draws = _store_draws(corpus_cfg, store_dir, split, first, stop,
+                                     status == STATUS_CODE["stable"])
+    out = {"row": rows, "regional_status": np.full(len(rows), -1, np.int8),
+           MOMENTS: np.full((len(rows), n_surrogates, 3), np.nan, np.float64)}
+    moments = _moments()
+    for k, linear, x0, theta, psi, sc, seed in draws:
+        lin = linear.linearise(x0, theta, psi, sc, sim_cfg.dt)
+        s = _status(lin)
+        out["regional_status"][k] = STATUS_CODE[s]
+        if s == "stable":
+            for j in range(n_surrogates):
+                y = surrogate(lin, sim_cfg, np.random.default_rng([*seed, j]))
+                out[MOMENTS][k, j] = np.asarray(moments(jnp.asarray(y, jnp.float32)), np.float64)
+    return out
+
+
+@functools.lru_cache(maxsize=None)
+def _moments():
+    """(T, N) series -> (3,) its FC moments, as the corpus computes them (float32 series)."""
+    return jax.jit(lambda y: fc_moments(functional_connectivity(y)))
 
 
 def _status(lin) -> str:
@@ -294,42 +331,48 @@ def _covering_chunks(store_dir: Path, split: str, folder: str) -> list[Path]:
     return chunks
 
 
-def pack_regional(store_dir: Path, split: str) -> dict[str, int | float]:
-    """Write <store_dir>/<split>/analytic_regional.npy from the regional chunks (NaN in rows
-    that are not stable) and analytic_regional_summary.json; returns the summary. Raises
-    unless the chunks cover every model once and hold exactly the split's stable rows."""
+def pack_stable(store_dir: Path, split: str, folder: str) -> dict[str, int | float]:
+    """Write the array of a pass over the stable rows (STABLE_PASSES[folder]) into
+    <store_dir>/<split>/<array>.npy from its chunks (NaN in rows that are not stable), and
+    <array>_summary.json; returns the summary. Raises unless the chunks cover every model once
+    and hold exactly the split's stable rows."""
+    name = STABLE_PASSES[folder]
     root = Path(store_dir) / split
     status = np.load(root / "analytic_status.npy")
     targets = np.flatnonzero(status == STATUS_CODE["stable"])
-    chunks = _covering_chunks(store_dir, split, "analytic_regional")
+    chunks = _covering_chunks(store_dir, split, folder)
     with np.load(chunks[0]) as d:
-        shape = d[REGIONAL].shape[1:]
-    out = np.lib.format.open_memmap(root / f"{REGIONAL}.tmp.npy", mode="w+", dtype=np.float64,
+        shape = d[name].shape[1:]
+    out = np.lib.format.open_memmap(root / f"{name}.tmp.npy", mode="w+", dtype=np.float64,
                                     shape=(len(status), *shape))
     out[:] = np.nan
     rows, recomputed = [], []
     for c in chunks:
         with np.load(c) as d:
-            out[d["row"]] = d[REGIONAL]
+            out[d["row"]] = d[name]
             rows.append(d["row"])
             recomputed.append(d["regional_status"])
     rows, recomputed = np.concatenate(rows), np.concatenate(recomputed)
     if not np.array_equal(rows, targets):
-        raise ValueError(f"{split}: the regional chunks hold {len(rows)} rows, the split has "
+        raise ValueError(f"{split}: the {folder} chunks hold {len(rows)} rows, the split has "
                          f"{len(targets)} stable rows (or they differ)")
     if (recomputed < 0).any():
         raise ValueError(f"{split}: {int((recomputed < 0).sum())} rows were never computed")
-    finite = np.isfinite(np.asarray(out[targets])).all(axis=(1, 2))
+    finite = np.isfinite(np.asarray(out[targets])).reshape(len(targets), -1).all(axis=1)
     if not np.array_equal(finite, recomputed == STATUS_CODE["stable"]):
-        raise ValueError(f"{split}: regional statistics are finite in {int(finite.sum())} rows, "
+        raise ValueError(f"{split}: {name} is finite in {int(finite.sum())} rows, "
                          f"{int((recomputed == 0).sum())} were recomputed as stable")
     out.flush()
-    (root / f"{REGIONAL}.tmp.npy").replace(root / f"{REGIONAL}.npy")
+    (root / f"{name}.tmp.npy").replace(root / f"{name}.npy")
     summary = {"rows": int(len(status)), "stable_rows": int(len(targets)),
                "recomputed": {name: int((recomputed == code).sum())
                               for name, code in STATUS_CODE.items()}}
-    (root / "analytic_regional_summary.json").write_text(json.dumps(summary, indent=2))
+    (root / f"{name}_summary.json").write_text(json.dumps(summary, indent=2))
     return summary
+
+
+def pack_regional(store_dir: Path, split: str) -> dict[str, int | float]:
+    return pack_stable(store_dir, split, "analytic_regional")
 
 
 def patch_targets(store_dir: Path, split: str) -> np.ndarray:

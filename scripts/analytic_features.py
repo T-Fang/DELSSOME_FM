@@ -3,7 +3,8 @@
 written as one chunk under <store>/analytic/<split>/. Run by scripts/submit_analytic.py.
 --patch recomputes only the rows without a stable answer (<store>/analytic_patch/);
 --regional the regional statistics of the stable rows (<store>/analytic_regional/,
-train/analytic.regional_models).
+train/analytic.regional_models); --moments the FC moments of their surrogate series
+(<store>/analytic_moments/, moment_models).
 
 Each model compiles its own functions and JAX keeps them, so the models are computed
 --models-per-process at a time in a fresh worker process: memory stays near 2 GB whatever
@@ -22,8 +23,8 @@ import numpy as np
 from delssome_fm.cluster.manifest import write_manifest
 from delssome_fm.config import CorpusConfig, SimConfig, TrainingDataConfig, load_config
 from delssome_fm.data.groups import SPLIT_NAMES
-from delssome_fm.train.analytic import (STATUS_CODE, analytic_models, patch_targets,
-                                        regional_models, write_chunk)
+from delssome_fm.train.analytic import (STATUS_CODE, analytic_models, moment_models,
+                                        patch_targets, regional_models, write_chunk)
 
 
 def _part(job: tuple) -> dict[str, np.ndarray]:
@@ -31,6 +32,8 @@ def _part(job: tuple) -> dict[str, np.ndarray]:
     corpus_cfg, sim_cfg = load_config(corpus_config, CorpusConfig), load_config(sim_config, SimConfig)
     if folder == "analytic_regional":
         return regional_models(corpus_cfg, sim_cfg, store, split, first, stop)
+    if folder == "analytic_moments":
+        return moment_models(corpus_cfg, sim_cfg, store, split, first, stop, surrogates)
     only = patch_targets(store, split) if folder == "analytic_patch" else None
     return analytic_models(corpus_cfg, sim_cfg, store, split, first, stop, surrogates, only)
 
@@ -52,9 +55,12 @@ def main() -> None:
     mode.add_argument("--regional", action="store_true",
                       help="the regional statistics of the stable rows, into "
                            "<store>/analytic_regional (train/analytic.pack_regional)")
+    mode.add_argument("--moments", action="store_true",
+                      help="the FC moments of the stable rows' surrogate series, into "
+                           "<store>/analytic_moments (train/analytic.pack_stable)")
     args = p.parse_args()
     folder = ("analytic_patch" if args.patch else "analytic_regional" if args.regional
-              else "analytic")
+              else "analytic_moments" if args.moments else "analytic")
     surrogates = 0 if args.regional else args.surrogates
 
     t0 = time.time()
@@ -72,7 +78,7 @@ def main() -> None:
                    time.time() - t0, vars(args) | {"config": str(args.config),
                                                    "corpus_config": str(args.corpus_config),
                                                    "sim_config": str(args.sim_config)})
-    status = arrays["regional_status" if args.regional else "analytic_status"]
+    status = arrays["regional_status" if args.regional or args.moments else "analytic_status"]
     shares = ", ".join(f"{name} {np.mean(status == code):.3f}"
                        for name, code in STATUS_CODE.items())
     print(f"{path}: {len(status)} rows of models {args.first}..{args.stop - 1} in "
