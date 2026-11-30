@@ -332,6 +332,9 @@ def table(args) -> None:
             if len(rr.get("true_mean_fc", [])) != len(mask):
                 cells.append("–")
                 continue
+            if not np.allclose(rr["true_mean_fc"], r["true_mean_fc"], atol=1e-6):
+                raise ValueError(f"{label}, {split}: not the baseline's rows (simulated mean FC "
+                                 "differs)")
             rr["answered"] = mask
             q = regime_summary(rr)
             cells.append(f"{fmt(q['recall_coupled'], 2)} / {fmt(q['recall_uncoupled'], 2)}")

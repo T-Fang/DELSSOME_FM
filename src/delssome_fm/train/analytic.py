@@ -359,14 +359,24 @@ def pack_stable(store_dir: Path, split: str, folder: str) -> dict[str, int | flo
     if (recomputed < 0).any():
         raise ValueError(f"{split}: {int((recomputed < 0).sum())} rows were never computed")
     finite = np.isfinite(np.asarray(out[targets])).reshape(len(targets), -1).all(axis=1)
-    if not np.array_equal(finite, recomputed == STATUS_CODE["stable"]):
+    stable = recomputed == STATUS_CODE["stable"]
+    unexplained = finite != stable
+    if name == MOMENTS:
+        # the surrogate series that gave analytic_fcd: where they failed for the FCD (float32
+        # overflow of a huge variance, an undefined window), the moments may fail as well
+        fcd_ok = np.isfinite(np.load(root / "analytic_fcd.npy", mmap_mode="r")[targets]).all(axis=1)
+        unexplained &= ~(stable & ~fcd_ok)
+    if unexplained.any():
         raise ValueError(f"{split}: {name} is finite in {int(finite.sum())} rows, "
-                         f"{int((recomputed == 0).sum())} were recomputed as stable")
+                         f"{int(stable.sum())} were recomputed as stable "
+                         f"({int(unexplained.sum())} rows unexplained)")
     out.flush()
     (root / f"{name}.tmp.npy").replace(root / f"{name}.npy")
     summary = {"rows": int(len(status)), "stable_rows": int(len(targets)),
-               "recomputed": {name: int((recomputed == code).sum())
-                              for name, code in STATUS_CODE.items()}}
+               "recomputed": {s: int((recomputed == code).sum())
+                              for s, code in STATUS_CODE.items()},
+               "finite_rows": int(finite.sum()),
+               "stable_not_finite": int((stable & ~finite).sum())}
     (root / f"{name}_summary.json").write_text(json.dumps(summary, indent=2))
     return summary
 
