@@ -349,6 +349,9 @@ def pack_stable(store_dir: Path, split: str, folder: str) -> dict[str, int | flo
     rows, recomputed = [], []
     for c in chunks:
         with np.load(c) as d:
+            if d[name].dtype != np.float64:   # float32 under/overflows extreme statistics
+                raise ValueError(f"{c}: {name} is {d[name].dtype}, expected float64 "
+                                 "(written before commit b6684f8? recompute the chunk)")
             out[d["row"]] = d[name]
             rows.append(d["row"])
             recomputed.append(d["regional_status"])
