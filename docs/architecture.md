@@ -1009,3 +1009,69 @@ The baseline is at the noise floor on all three models (1 − r below it: the an
 **Regime call** (predicted mean FC > 0.05; recall of coupled / uncoupled rows with an answer): synthetic test 0.92 / 0.99 (runs with analytic inputs 0.93 / 0.99; no analytic input 0.74 / 0.95); every fitted and scrambled MFM, FIC and Hopf set right; random draws MFM 0.86 / 1.00 (runs 0.86–0.93), FIC **0.93** / 0.99 (runs 0.83–0.85), Hopf 0.99 / 0.82 (runs 1.00 / 0.79–0.81).
 
 **What it means.** Of what stage 1 is asked to predict, the trained networks add to the linearisation only where it does not apply: in slow models (finite-sample FC), in non-Gaussian regional shape (skewness, kurtosis, which no run predicts well either), and in rows without an answer, where they are poor. Files: `outputs/report_sinh/analytic_only/` (per-row metrics, `coverage.json`, `report_data.npz`, `comparison.npz`, `reference_variants.npz`, `figures/`); the runs' per-row metrics `outputs/report_sinh/<run>/row_metrics_{val,test}.npz` (`scripts/row_metrics_dump.py`).
+
+### 7.19 The analytic cost inside the original fitting protocol (2026-12-04)
+
+**Question** (project lead, 2026-12-04): can the linearised network (§7.14) replace DELSSOME as the fast cost inside CMA-ES? The paper (Zeng et al. 2026 §2.3, Figs 3 and 5, SI S2) compares two arms on the HCP-YA FIC-inversion groups: Euler CMA-ES (every child simulated) and DELSSOME CMA-ES (every child scored by the DELSSOME predictor); both validate and test by simulation. We add a third arm with the analytic cost, and compare 1 against 4 surrogate series for the FCD.
+
+**The protocol, as the original code runs it** (`sim/protocol.py`; `tzeng:DELSSOME_plus/scripts/CBIG_{pFIC,pMFM,Hopf}_optimizer.py`):
+
+| | |
+|---|---|
+| groups | train / validation / test of the FIC-inversion split, each with its OWN SC, FC and FCD CDF (`input/HCPYA/DK68/*_{train,validation,test}`; the SI says the training SC throughout, the code does not, docs/data.md §7); myelin and FC gradient from the 680 training subjects |
+| search space | 10 coefficients: p1 = c0 + c1 myelin + c2 gradient, p2 likewise, G, sigma likewise; a child is valid if all 3N+1 parameters are inside the model's ranges (FIC: w_EI must not rise with myelin or fall with the gradient); invalid children are redrawn |
+| CMA-ES | the original's own (not pycma): 100 generations x 100 children, 10 parents weighted 1/cost, sigma_0 0.2, its own update constants; restart only if the first generation fails |
+| validation | the best child of each generation (100) simulated on the validation group (Euler at 6 ms, Hopf 1 ms; 3 simulations, FC averaged, FCD histograms summed) |
+| test | the validation winner simulated on the test group (Euler at 0.5 ms, Hopf 1 ms; 3 simulations) |
+| arms of the paper | Euler = `trial1`, DELSSOME = pFIC `trial3`, pMFM `trial4`, Hopf `trial2`; 50 seeds each |
+
+**Port gate.** `scripts/export_original_cmaes.py` exports every recorded run of both arms (start draw from the torch seed, every child recovered from its parameters by least squares, costs, final state). Fed those children and costs, our `update` reproduces the saved final state of all 300 runs to 1e-8 relative (`tests/test_protocol.py`, cluster). Sampling uses numpy, so a run does not repeat the original's random numbers (the paper's arms used independent seeds too).
+
+**The analytic arm.** A child's training cost: the linearised network at the test step (0.5 ms; Hopf 1 ms), from the original's initial state; 1 − r and d from the analytic FC; KS from the summed 10,000-bin FCD histograms of n surrogate series (n = 1 or 4). A child without an analytic answer (any status but stable, or a surrogate FCD with a window without variance) is simulated as the Euler arm would (working policy, §7.17). FIC children whose w_IE solve fails are invalid, as in the original. Validation: both the Euler validation of the paper and an analytic validation (the analytic cost of the 100 per-generation winners on the validation group) were run; each pick is tested by simulation. 50 seeds per arm, seeds `[20261204, model, seed]` (`configs/fit_protocol.yaml`; `scripts/fit_protocol.py`, `submit_fit_protocol.py`, `fit_protocol_report.py`). The original Euler and DELSSOME picks were re-simulated twice by our simulator (`fit_protocol.py retest`), so that every arm is compared under one evaluator.
+
+**Accuracy on recorded children** (the paper's Fig. 2; 1,000 children of the 50 recorded Euler runs per model, train group; r with the recorded cost = 3 Euler simulations at the train step; `fit_protocol.py accuracy`):
+
+| model | analytic: 1 − r | d | KS (1 / 4 surr.) | total (1 / 4) | our Euler (ceiling): total |
+|---|---|---|---|---|---|
+| FIC | 0.636 | 0.514 | 0.787 / 0.793 | 0.698 / 0.699 | 0.977 |
+| MFM | 0.888 | 0.956 | 0.984 / 0.990 | 0.972 / 0.975 | 0.993 |
+| Hopf | 0.879 | 0.991 | 0.974 / 0.988 | 0.981 / 0.987 | 0.993 |
+
+The paper's DELSSOME on FIC: 0.97 / 0.86 / 0.92. FIC's low r is the train STEP, not the linearisation: against a 0.5-ms Euler cost (the test step; 200 of the children, `outputs/fit_protocol/fine_check/`) the analytic total has r 0.91 (1 − r 0.925, d 0.645, KS 0.966), the recorded 6-ms cost only 0.75. At 6 ms 11% of FIC's children are step artefacts (the map is unstable). MFM: the 6-ms step is harmless (r 0.99 with 0.5 ms); the analytic misses 1 − r at G >= 5 (median error of the total 0.13 vs 0.02 for the recorded cost; r 0.94 vs 0.99 below G 5); the fitted G spans 1.4-9.6.
+
+**Results** (test cost of the pick, our simulator, mean (SD) over 50 seeds; p = two-sample t-test vs the Euler arm under our evaluator; full tables `outputs/fit_protocol/report/report.md`, figure `test_cost.png`):
+
+| arm | FIC | MFM | Hopf |
+|---|---|---|---|
+| Euler CMA-ES, recorded (paper) | 0.800 (0.258) | 0.904 (0.476) | 0.504 (0.125) |
+| DELSSOME CMA-ES, recorded (paper) | 0.843 (0.231) | 0.779 (0.306) | 0.527 (0.076) |
+| Euler CMA-ES, ours | 0.810 (0.276) | 0.907 (0.472) | 0.492 (0.121) |
+| DELSSOME CMA-ES, ours | 0.853 (0.227), p 0.39 | 0.769 (0.302), p 0.085 | 0.540 (0.069), p 0.017 |
+| **analytic, 4 surrogates, Euler validation** | **0.768 (0.180)**, p 0.37 | **0.766 (0.350)**, p 0.094 | **0.494 (0.118)**, p 0.91 |
+| analytic, 1 surrogate, Euler validation | 0.772 (0.140), p 0.38 | 0.811 (0.398), p 0.28 | 0.525 (0.132), p 0.19 |
+| analytic, 4 surrogates, analytic validation | 0.840 (0.356) | 0.792 (0.385) | 0.492 (0.114) |
+| analytic, 1 surrogate, analytic validation | 0.876 (0.358) | 0.777 (0.352) | 0.524 (0.144) |
+
+Our re-simulation of the original picks reproduces their recorded test costs (means within 0.013). Noise of one test evaluation (median |difference| of two): 0.05 / 0.03 / 0.04. Children without an analytic answer (simulated instead): FIC 0.04%, MFM 0, Hopf 1.4-1.7% (status `integrator`). No run failed.
+
+- **The analytic arm with the paper's Euler validation is as good as Euler CMA-ES on all three models** (no difference significant; means equal or lower), and as good as or better than DELSSOME (on Hopf DELSSOME is worse than Euler, p 0.017; the analytic arm is not).
+- **Analytic validation (no simulation before the test) is not safe for FIC**: 11 of 50 picks (4 surrogates) test above 1.1, against 2 with Euler validation. Cause: **multistability**. In the 6 worst picks the 0.5-ms simulation sits in another state than the fixed point the linearisation found (mean BOLD 60-130 analytic SDs away, mean FC ~0.1 against the analytic 0.5; in one pick the three simulations go to three different states) (`outputs/fit_protocol/diagnosis_fic/`). The analytic cost cannot see a second attractor, and CMA-ES on it drifts into such regions late in a run (analytic-validation picks come from epochs 64-99; Euler-validation picks median epoch 60). MFM: 1 of its 4 worst analytic-validation picks is multistable; the others match the analytic prediction and fail on the test group's own SC (near a bifurcation at G 7-8.5: the validation and test groups' SC differ). Hopf: none.
+- **FIC's 6-ms Euler validation fails for most analytic-run candidates** (median validation cost ~1.9 from epoch 10 on, KS 0.886): the analytic search is not held to the 6-ms step, and 54% of its analytic-validation picks have an unstable 6-ms map (Euler-validation picks 8%; the Euler arm's own children 11%). Euler validation still works because it picks among the candidates that simulate at 6 ms. Validation at the test step (0.5 ms) would remove the step from the question but costs ~4,500 s per run (as much as the training phase).
+
+**1 or 4 surrogate series for the FCD**: paired over 50 seeds (same start draw and CMA-ES random numbers; test total, 1 minus 4, Euler validation): FIC +0.004 ± 0.024 (p 0.88), MFM +0.045 ± 0.062 (p 0.47), Hopf +0.031 ± 0.015 (p 0.047). The test KS term is worse with 1 in all three models (0.299 vs 0.277, 0.387 vs 0.366, 0.178 vs 0.156). Accuracy: KS r with the recorded cost 0.787 / 0.984 / 0.974 (1) vs 0.793 / 0.990 / 0.988 (4); median KS error vs 0.5-ms Euler 1.5-2x larger with 1. The best training cost is lower with 1 for FIC and MFM (-0.025, -0.014; the minimum over a noisier estimate). 4 surrogates cost 2.3-2.9x the training time. One surrogate suffices for FIC, is not significantly worse for MFM, and is worse for Hopf.
+
+**Run time** (seconds per CMA-ES run on one CPU, median; training phase + Euler validation + test):
+
+| arm | FIC | MFM | Hopf |
+|---|---|---|---|
+| original Euler (torch, its log; test not logged) | 88,378 + 862 | 52,242 + 478 | - |
+| DELSSOME (paper: training 2,000 / 1,500 / 8,000x faster than Euler) | ~44 + 862 | ~35 + 478 | - |
+| our Euler (JAX; estimated from 1,000 children) | ~13,500 + 149 + 45 | ~10,000 + 108 + 35 | ~45,400 + 460 + 17 |
+| analytic, 1 surrogate | 3,010 + 149 + 45 | 2,168 + 108 + 35 | 1,999 + 450 + 17 |
+| analytic, 4 surrogates | 7,721 + 138 + 41 | 6,331 + 109 + 35 | 4,636 + 469 + 18 |
+
+Against the original torch Euler the analytic arm (1 surrogate) is ~28x (FIC) and ~23x (MFM) faster per run, about as much as DELSSOME's ~50x overall; against our own JAX Euler only 4.3x (FIC, MFM) and 19x (Hopf) with 1 surrogate, 1.6-1.7x and 9x with 4. The training phase stays ~50-70x slower than DELSSOME's network, but needs no upfront cost: DELSSOME's training data took 34 / 17 / 111 h on 91 cores (~3,100 / 1,550 / 10,100 CPU-h) plus GPU training per model (paper §4.4), which pays off only after a few thousand CMA-ES runs (FIC, MFM; ~18,000 for Hopf; rough: different hardware). The analytic code is unoptimised: per FIC child ~0.13 s for the linearisation (fixed point, Jacobian, a 408-state discrete Lyapunov solve) and ~0.12 s per surrogate (series and FCD); batching the 100 children of a generation was not tried.
+
+**What it means.** The analytic cost can replace both Euler integration and DELSSOME inside CMA-ES's training phase without loss of fit, for any model the compiler handles, with no training data or network. It must keep a simulation-based validation: the linearisation cannot see multistability, and the optimiser finds those regions. Open (the project lead's to decide): 1 or 4 surrogates; the validation step for FIC (6 ms as the paper, 0.5 ms, or an analytic shortlist simulated at 0.5 ms); a cheap multistability check (e.g. a second fixed-point search from another start) in the analytic cost; optimising the analytic code.
+
+Files: `src/delssome_fm/sim/protocol.py`, `configs/fit_protocol.yaml`, `scripts/{export_original_cmaes,fit_protocol,submit_fit_protocol,fit_protocol_report}.py`, `tests/test_protocol.py`; outputs `outputs/fit_protocol/` (`original/` exports, `<model>_analytic{1,4}/seed*.npz` runs, `retest/`, `accuracy/`, `fine_check/`, `diagnosis_fic/`, `report/`). ~390 CPU-h on the cluster (315 jobs).
