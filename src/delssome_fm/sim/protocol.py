@@ -496,17 +496,18 @@ def validate_and_test(cfg: ProtocolConfig, ev: Evaluators, design: np.ndarray,
             "val_analytic_s": t2 - t1, "test_s": t3 - t2}
 
 
-def retest(cfg: ProtocolConfig, model: ProtocolModel, ev: Evaluators, design: np.ndarray,
+def retest(cfg: ProtocolConfig, model: ProtocolModel, test: EulerCost, design: np.ndarray,
            inputs: TestInputs, coefs: np.ndarray, n_evaluations: int, stream: int
            ) -> np.ndarray:
-    """Our test cost (n_sets, n_evaluations, 3) of saved picks (n_sets, 10): the original arms'
-    test parameters under one evaluator. stream separates the arms' noise."""
+    """Our test cost (n_sets, n_evaluations, 3) of saved picks (n_sets, 10) by `test` (Euler at
+    the test step): the original arms' test parameters under one evaluator. stream separates
+    the arms' noise."""
     mi = model_index(cfg, model.name)
     key = jax.random.fold_in(jax.random.fold_in(jax.random.key(cfg.seed), mi), 1000 + stream)
     out = np.full((len(coefs), n_evaluations, 3), np.nan)
     vec = expand(coefs, design)
     for r in range(n_evaluations):
-        out[:, r], _, _ = ev.test(vec, inputs, jax.random.fold_in(key, r))
+        out[:, r], _, _ = test(vec, inputs, jax.random.fold_in(key, r))
     return out
 
 
