@@ -329,10 +329,23 @@ class AnalyticCost:
         if backend not in BATCH:
             raise KeyError(f"no batch size for JAX backend {backend!r} (BATCH: {sorted(BATCH)})")
         self.batch = BatchLinear(self.linear, self.cfg, n_surrogates, *BATCH[backend])
+        # the per-child path (a child the batch defers) runs on the CPU whatever the backend:
+        # it is one draw at a time, and its fallback runs the noise-free map for SETTLE_S
+        # (600,000 steps at 0.5 ms), seconds as a GPU loop
+        try:
+            self.host = jax.devices("cpu")[0]
+        except RuntimeError as e:
+            raise RuntimeError(f"the per-child analytic path needs JAX's CPU platform (backend "
+                               f"{backend!r}): set JAX_PLATFORMS=cuda,cpu, not cuda") from e
 
     def statistics(self, vector: np.ndarray, inputs: TestInputs, seed: list[int]
                    ) -> tuple[str, np.ndarray | None, list[np.ndarray]]:
         """(status, analytic FC (N, N) or None, each surrogate's FCD cumulative counts)."""
+        with jax.default_device(self.host):
+            return self._statistics(vector, inputs, seed)
+
+    def _statistics(self, vector: np.ndarray, inputs: TestInputs, seed: list[int]
+                    ) -> tuple[str, np.ndarray | None, list[np.ndarray]]:
         ti = _theta(self.model.name, vector, inputs.sc)
         if ti is None:
             return "fic_unsolved", None, []
@@ -411,10 +424,14 @@ class Evaluators:
 
 def make_evaluators(cfg: ProtocolConfig, model: ProtocolModel, base: SimConfig,
                     n_surrogates: int) -> Evaluators:
+    # validation's simulations per jitted call: the config's batch_size on CPU; a GPU takes the
+    # whole validation (epochs x n_dup). Speed and memory only: simulation j of child i draws
+    # its own noise whatever the batch
+    val_batch = cfg.epochs * cfg.n_dup if jax.default_backend() == "gpu" else cfg.batch_size
     return Evaluators(
         analytic=AnalyticCost(model, base, n_surrogates),
         train=EulerCost(model, base, model.train_dt, model.train_burn_in_frames, cfg.n_dup,
-                        cfg.batch_size),
+                        val_batch),
         # a generation has few such children (often 1): batches of n_dup pad nothing (a batch
         # of batch_size simulated 10x as much for one child). Same costs: simulation j of
         # child i draws its own noise whatever the batch

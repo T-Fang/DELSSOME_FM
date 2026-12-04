@@ -24,7 +24,8 @@ from delssome_fm.config import ClusterConfig, ProtocolConfig, load_config, overr
 from delssome_fm.sim import protocol as P
 
 ENV = "JAX_PLATFORMS=cpu XLA_FLAGS=--xla_cpu_multi_thread_eigen=false OMP_NUM_THREADS=1"
-ENV_GPU = "JAX_PLATFORMS=cuda OMP_NUM_THREADS=1"
+# cuda first (the default backend), cpu for the per-child analytic path (protocol.AnalyticCost)
+ENV_GPU = "JAX_PLATFORMS=cuda,cpu OMP_NUM_THREADS=1"
 
 
 def main() -> None:
