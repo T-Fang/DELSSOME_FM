@@ -8,9 +8,10 @@ definition of every status):
 
     fixed point    linear.py's search, vectorised: IMPLICIT_STEPS linearly implicit Euler steps
                    of growing size from the simulation's initial state, NEWTON_STEPS Newton
-                   steps, the same residual test. Deferred: the search fails (linear.py then
-                   runs the noise-free map), or an autodiff Jacobian entry is not finite
-                   (linear.py then uses central finite differences)
+                   steps, the same residual test; Jacobians as linear.jacobian (autodiff, a
+                   non-finite entry replaced by its central finite difference, computed only
+                   when some draw of the chunk has one). Deferred: the search fails (linear.py
+                   then runs the noise-free map)
     linearisation  A, B, C at x*; under Balloon-Windkessel each region's 4 hemodynamic states,
                    linearised at its resting observable, appended as linear.py does. Deferred:
                    a resting flow 1 + o*/GAMMA <= 0, or no noise input
@@ -45,8 +46,8 @@ import numpy as np
 from delssome_fm.config import SimConfig
 from delssome_fm.sim import observe
 from delssome_fm.sim.integrate import steps_per_frame
-from delssome_fm.sim.linear import (FIRST_STEP, IMPLICIT_STEPS, LAST_STEP, NEWTON_STEPS,
-                                    RESIDUAL, STATE_BOUND, STEP_GROWTH, LinearModel)
+from delssome_fm.sim.linear import (FD_STEP, FIRST_STEP, IMPLICIT_STEPS, LAST_STEP,
+                                    NEWTON_STEPS, RESIDUAL, STATE_BOUND, STEP_GROWTH, LinearModel)
 
 DOUBLING_TOL = 1e-8        # |M^(2^k)|_F at which the covariance's tail (<= its square) is left out
 MAX_DOUBLINGS = 50         # 2^50 steps: a slower mode is deferred
@@ -96,36 +97,60 @@ class BatchLinear:
         k = np.arange(IMPLICIT_STEPS + NEWTON_STEPS)
         self._dts = np.minimum(FIRST_STEP * STEP_GROWTH ** k, LAST_STEP)
         self._newton = k >= IMPLICIT_STEPS
-        self._linearise = jax.jit(jax.vmap(self._linearise_one, in_axes=(None, 0, 0, None)))
+        self._linearise = jax.jit(self._linearise_batch)
         self._doubling = jax.jit(self._doubling_batch)
         self._surrogates = jax.jit(jax.vmap(self._surrogates_one))
         self._fcd = jax.jit(self._fcd_all)
 
-    # ------------------------------------------------------------ one draw (vmapped)
+    # ------------------------------------------------------------ the linearisation
 
-    def _linearise_one(self, x0, theta, psi, sc):
-        """x0 (n,) -> (ok, M, Q, C): linear.py's search and linearisation at its fixed point."""
+    def _jacobian(self, X, alive, theta, psi, sc):
+        """(B, n) -> (B, n, n): linear.jacobian per draw. The finite differences are computed
+        only if a draw still searched (alive) has a non-finite autodiff entry."""
         L = self.linear
-        f_fn = lambda x: L.noise_free_fn(x, theta, psi, sc)        # noqa: E731
-        jac = jax.jacfwd(f_fn)
-        eye = jnp.eye(x0.shape[0])
+        J = jax.vmap(jax.jacfwd(L.noise_free_fn), in_axes=(0, 0, 0, None))(X, theta, psi, sc)
+        bad = ~jnp.isfinite(J)
+
+        def replaced():
+            H = FD_STEP * jnp.maximum(jnp.abs(X), 1e-3)
+            fd = jax.vmap(L.fd_jac_fn, in_axes=(0, 0, 0, 0, None))(X, H, theta, psi, sc)
+            return jnp.where(bad, fd, J)
+
+        return jax.lax.cond((bad & alive[:, None, None]).any(), replaced, lambda: J)
+
+    def _linearise_batch(self, x0, theta, psi, sc):
+        """x0 (n,), theta (B, N, P), psi (B, K) -> (ok (B,), M, Q, C): linear.py's search and
+        linearisation at its fixed point, for every draw."""
+        L = self.linear
+        f_all = jax.vmap(L.noise_free_fn, in_axes=(0, 0, 0, None))
+        B_, n = theta.shape[0], x0.shape[0]
+        eye = jnp.eye(n)
 
         def step(carry, inp):
-            x, ok = carry
+            X, ok = carry
             dt, newton = inp
-            f, J = f_fn(x), jac(x)
+            F = f_all(X, theta, psi, sc)
+            J = self._jacobian(X, ok, theta, psi, sc)
             lhs = jnp.where(newton, -J, eye / dt - J)
-            x_new = x + jnp.linalg.solve(lhs, f[:, None])[:, 0]
-            good = (jnp.isfinite(f).all() & jnp.isfinite(J).all() & jnp.isfinite(x_new).all()
-                    & (jnp.abs(x_new).max() <= STATE_BOUND))
+            X_new = X + jnp.linalg.solve(lhs, F[..., None])[..., 0]
+            good = (jnp.isfinite(F).all(1) & jnp.isfinite(J).all((1, 2))
+                    & jnp.isfinite(X_new).all(1) & (jnp.abs(X_new).max(1) <= STATE_BOUND))
             ok = ok & good
-            return (jnp.where(ok, x_new, x), ok), None
+            return (jnp.where(ok[:, None], X_new, X), ok), None
 
-        (x, ok), _ = jax.lax.scan(step, (x0, jnp.array(True)),
+        X0 = jnp.broadcast_to(x0, (B_, n))
+        (X, ok), _ = jax.lax.scan(step, (X0, jnp.ones(B_, bool)),
                                   (jnp.asarray(self._dts), jnp.asarray(self._newton)))
-        f, A = f_fn(x), jac(x)
-        ok = ok & jnp.isfinite(A).all() & jnp.isfinite(f).all()
-        ok = ok & (jnp.abs(f) <= RESIDUAL * (jnp.abs(A) @ jnp.abs(x) + 1e-12)).all()
+        F, A = f_all(X, theta, psi, sc), self._jacobian(X, ok, theta, psi, sc)
+        ok = ok & jnp.isfinite(A).all((1, 2)) & jnp.isfinite(F).all(1)
+        scale = jnp.einsum("bij,bj->bi", jnp.abs(A), jnp.abs(X)) + 1e-12
+        ok = ok & (jnp.abs(F) <= RESIDUAL * scale).all(1)
+        return jax.vmap(self._linearised_one, in_axes=(0, 0, 0, 0, 0, None))(ok, X, A, theta,
+                                                                            psi, sc)
+
+    def _linearised_one(self, ok, x, A, theta, psi, sc):
+        """One draw at its fixed point x (A = the Jacobian there) -> (ok, M, Q, C)."""
+        L = self.linear
         B = jax.jacfwd(lambda nu: L.drift_fn(x, nu, theta, psi, sc))(jnp.zeros_like(x))
         C = jax.jacfwd(L.observe_fn)(x)
         if L.hemo:

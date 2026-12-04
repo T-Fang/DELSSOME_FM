@@ -404,7 +404,8 @@ def _key(seed: list[int]) -> jax.Array:
 @dataclass
 class Evaluators:
     analytic: AnalyticCost
-    train: EulerCost       # the fallback in training, and validation (train_dt)
+    train: EulerCost       # validation (train_dt)
+    fallback: EulerCost    # children without an analytic answer in training (train_dt)
     test: EulerCost
 
 
@@ -414,6 +415,11 @@ def make_evaluators(cfg: ProtocolConfig, model: ProtocolModel, base: SimConfig,
         analytic=AnalyticCost(model, base, n_surrogates),
         train=EulerCost(model, base, model.train_dt, model.train_burn_in_frames, cfg.n_dup,
                         cfg.batch_size),
+        # a generation has few such children (often 1): batches of n_dup pad nothing (a batch
+        # of batch_size simulated 10x as much for one child). Same costs: simulation j of
+        # child i draws its own noise whatever the batch
+        fallback=EulerCost(model, base, model.train_dt, model.train_burn_in_frames, cfg.n_dup,
+                           cfg.n_dup),
         # the test simulates one pick at a time: a batch of n_dup wastes no padded simulation
         test=EulerCost(model, base, model.test_dt, model.test_burn_in_frames, cfg.n_dup,
                        cfg.n_dup))
@@ -443,7 +449,7 @@ def analytic_costs(ev: Evaluators, vectors: np.ndarray, inputs: TestInputs, seed
     redo = np.flatnonzero((source != SOURCES.index("analytic"))
                           & (status != STATUSES.index("fic_unsolved")))
     if len(redo):
-        c, n_valid, _ = ev.train(vectors[redo], inputs, key)
+        c, n_valid, _ = ev.fallback(vectors[redo], inputs, key)
         for r, i in enumerate(redo):
             if n_valid[r]:
                 costs[i], source[i] = c[r], SOURCES.index("simulated")
