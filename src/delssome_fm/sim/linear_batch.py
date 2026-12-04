@@ -295,8 +295,11 @@ def fcd_counts(y: jax.Array, window: int, bins: int) -> jax.Array:
     T, N = y.shape
     W = T - window + 1
     rows, cols = np.triu_indices(N, 1)
-    sums = _prefix_sums(jnp.concatenate([y, y * y, y[:, rows] * y[:, cols]], axis=1))
-    s = (sums[window:] - sums[:W]) / window                         # (W, 2N + E) window means
+    # the barriers keep XLA from fusing the stages (fused, the CPU version is ~20% slower);
+    # they change no value
+    bar = jax.lax.optimization_barrier
+    sums = bar(_prefix_sums(bar(jnp.concatenate([y, y * y, y[:, rows] * y[:, cols]], axis=1))))
+    s = bar((sums[window:] - sums[:W]) / window)                    # (W, 2N + E) window means
     mean, sq, cross = s[:, :N], s[:, N:2 * N], s[:, 2 * N:]
     var = sq - mean * mean
     fc = (cross - mean[:, rows] * mean[:, cols]) / jnp.sqrt(var[:, rows] * var[:, cols])
