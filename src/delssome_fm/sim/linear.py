@@ -131,6 +131,9 @@ class LinearModel:
             minus = jax.vmap(lambda e: noise_free(x - e, theta, psi, sc))(jnp.diag(h))
             return ((plus - minus) / (2.0 * h)[:, None]).T          # column k: d rhs / d x_k
 
+        # the pure functions, for sim/linear_batch.py (vmapped there)
+        self.drift_fn, self.noise_free_fn, self.bw_fn = drift, noise_free, bw
+        self.observe_fn = lambda x: obs(x.reshape(-1, V))
         self._drift = jax.jit(noise_free)
         self._settle = jax.jit(settle, static_argnames="steps")
         self._jac = jax.jit(jax.jacfwd(noise_free))

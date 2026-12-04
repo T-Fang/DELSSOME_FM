@@ -17,6 +17,7 @@ import argparse
 import time
 from pathlib import Path
 
+import jax
 import numpy as np
 
 from delssome_fm.cluster.manifest import write_manifest
@@ -42,6 +43,10 @@ def main() -> None:
     args = p.parse_args()
 
     t0 = time.time()
+    # full float32 matrix products everywhere: on a GPU, JAX's default may use TF32 (10-bit
+    # mantissa) in the simulator's float32 coupling. No effect on CPU or on float64
+    jax.config.update("jax_default_matmul_precision", "float32")
+    print(f"JAX backend {jax.default_backend()}: {jax.devices()}", flush=True)
     cfg = override(load_config(args.config, ProtocolConfig), args.set)
     base = load_config(args.sim_config, SimConfig)
     model = cfg.models[P.model_index(cfg, args.model)]
@@ -64,7 +69,9 @@ def main() -> None:
             np.savez(path, **{key: np.asarray(v) for key, v in out.items()})
             write_manifest(path.with_suffix(".manifest.json"), configs, cfg.seed,
                            time.time() - t1, {**extra, "arm": arm, "seed_index": k,
-                                              "surrogates": args.surrogates})
+                                              "surrogates": args.surrogates,
+                                              "backend": jax.default_backend(),
+                                              "batch": P.BATCH[jax.default_backend()]})
             print(f"{path} [{time.time() - t1:.0f}s]", flush=True)
         return
 

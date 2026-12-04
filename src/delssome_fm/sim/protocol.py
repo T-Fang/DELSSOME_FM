@@ -34,6 +34,8 @@ n_surrogates surrogate series (10,000 bins, as the original). A child without an
 answer (status other than stable, or an FCD whose count is short: a window without variance)
 is simulated as the Euler arm would (train_dt, n_dup simulations): the working policy of
 2026-11-17. FIC children whose w_IE solve fails are invalid, as the original's NaN rate.
+A generation's analytic costs are computed in one batch (sim/linear_batch.py: CPU or GPU,
+architecture.md §7.20); a child the batch defers goes through sim/linear.py alone.
 """
 
 from __future__ import annotations
@@ -53,6 +55,7 @@ from delssome_fm.sim import fic
 from delssome_fm.sim.cost import delssome_cost
 from delssome_fm.sim.integrate import make_batch_simulate, rescale_sc
 from delssome_fm.sim.linear import LinearModel, analytic_fc, surrogate
+from delssome_fm.sim.linear_batch import BatchLinear
 from delssome_fm.sim.reproduce import TestInputs, card_inputs
 from delssome_fm.sim.summary import fcd_cdf, functional_connectivity
 from delssome_fm.spec.compile import compile_card
@@ -63,6 +66,10 @@ N_COEF = 10
 SOURCES = ("analytic", "simulated", "invalid")      # how a child's cost was obtained
 STATUSES = ("stable", "unstable", "none", "integrator", "fcd_short", "fic_unsolved")
 STAGE = {"train": 0, "validation": 1, "test": 2}
+# the analytic batch per JAX backend: (draws per jitted call, surrogate series per FCD step).
+# Memory and speed only (results equal to rounding): on CPU a chunk's doubling runs as long as
+# its slowest draw, so small chunks; a GPU takes a whole generation
+BATCH = {"cpu": (4, 1), "gpu": (100, 32)}
 
 
 # ---------------------------------------------------------------- inputs and parameterisation
@@ -302,7 +309,8 @@ class EulerCost:
 
 
 class AnalyticCost:
-    """The linearised network's cost of one child (module docstring)."""
+    """The linearised network's cost: one child (`__call__`, `statistics`: sim/linear.py) or a
+    generation at once (`costs`: sim/linear_batch.py, the CMA-ES path; module docstring)."""
 
     def __init__(self, model: ProtocolModel, base: SimConfig, n_surrogates: int,
                  dt: float | None = None):
@@ -317,6 +325,10 @@ class AnalyticCost:
         self.count = windows * (windows - 1) // 2
         self.x0 = start_state(model)
         self.iu = np.triu_indices(N_REGIONS, 1)
+        backend = jax.default_backend()
+        if backend not in BATCH:
+            raise KeyError(f"no batch size for JAX backend {backend!r} (BATCH: {sorted(BATCH)})")
+        self.batch = BatchLinear(self.linear, self.cfg, n_surrogates, *BATCH[backend])
 
     def statistics(self, vector: np.ndarray, inputs: TestInputs, seed: list[int]
                    ) -> tuple[str, np.ndarray | None, list[np.ndarray]]:
@@ -347,6 +359,44 @@ class AnalyticCost:
         if fc is None:
             return status, None
         return status, _cost(fc, np.sum(cdfs, axis=0), inputs)
+
+    def costs(self, vectors: np.ndarray, inputs: TestInputs, seed: list[int]
+              ) -> tuple[list[str], np.ndarray]:
+        """Children (K, 3N+1) -> (statuses, costs (K, 3), NaN where there is none). The batch
+        (sim/linear_batch.py) on every child it can take; a deferred child goes through
+        `__call__` with seed [*seed, i] (numpy surrogates). A batched child's surrogates use
+        the jax.random key of [*seed, i] (`_key`), surrogate j folded in."""
+        K = len(vectors)
+        status, cost = ["fic_unsolved"] * K, np.full((K, 3), np.nan)
+        inputs_k = [_theta(self.model.name, v, inputs.sc) for v in vectors]
+        rows = [i for i in range(K) if inputs_k[i] is not None]
+        if not rows:
+            return status, cost
+        base = _key(seed)
+        keys = jax.vmap(lambda i: jax.random.fold_in(base, i))(jnp.asarray(rows))
+        res = self.batch.statistics(self.x0, np.stack([inputs_k[i][0] for i in rows]),
+                                    np.stack([inputs_k[i][1] for i in rows]), inputs.sc, keys)
+        for r, i in enumerate(rows):
+            if not res.ok[r]:
+                status[i], c = self(vectors[i], inputs, [*seed, i])
+                if c is not None:
+                    cost[i] = c
+            elif (res.cdf[r, :, -1] != self.count).any():   # a window without variance
+                status[i] = "fcd_short"
+            else:
+                status[i] = "stable"
+                cost[i] = _cost(res.fc[r], res.cdf[r].sum(axis=0), inputs)
+        return status, cost
+
+
+def _key(seed: list[int]) -> jax.Array:
+    """A jax.random key from a list of non-negative integers (< 2^32), each folded in."""
+    if not seed or any(not 0 <= s < 2 ** 32 for s in seed):
+        raise ValueError(f"seed {seed}: expected a non-empty list of integers in [0, 2^32)")
+    key = jax.random.key(seed[0])
+    for s in seed[1:]:
+        key = jax.random.fold_in(key, s)
+    return key
 
 
 # ---------------------------------------------------------------- the protocol
@@ -384,11 +434,11 @@ def analytic_costs(ev: Evaluators, vectors: np.ndarray, inputs: TestInputs, seed
     status = np.zeros(K, np.int8)
     source = np.full(K, SOURCES.index("invalid"), np.int8)
     t0 = time.perf_counter()
-    for i, v in enumerate(vectors):
-        st, c = ev.analytic(v, inputs, [*seed, i])
+    statuses, c = ev.analytic.costs(vectors, inputs, seed)
+    for i, st in enumerate(statuses):
         status[i] = STATUSES.index(st)
-        if c is not None:
-            costs[i], source[i] = c, SOURCES.index("analytic")
+        if np.isfinite(c[i]).all():
+            costs[i], source[i] = c[i], SOURCES.index("analytic")
     t1 = time.perf_counter()
     redo = np.flatnonzero((source != SOURCES.index("analytic"))
                           & (status != STATUSES.index("fic_unsolved")))

@@ -1075,3 +1075,64 @@ Against the original torch Euler the analytic arm (1 surrogate) is ~28x (FIC) an
 **What it means.** The analytic cost can replace both Euler integration and DELSSOME inside CMA-ES's training phase without loss of fit, for any model the compiler handles, with no training data or network. It must keep a simulation-based validation: the linearisation cannot see multistability, and the optimiser finds those regions. Open (the project lead's to decide): 1 or 4 surrogates; the validation step for FIC (6 ms as the paper, 0.5 ms, or an analytic shortlist simulated at 0.5 ms); a cheap multistability check (e.g. a second fixed-point search from another start) in the analytic cost; optimising the analytic code.
 
 Files: `src/delssome_fm/sim/protocol.py`, `configs/fit_protocol.yaml`, `scripts/{export_original_cmaes,fit_protocol,submit_fit_protocol,fit_protocol_report}.py`, `tests/test_protocol.py`; outputs `outputs/fit_protocol/` (`original/` exports, `<model>_analytic{1,4}/seed*.npz` runs, `retest/`, `accuracy/`, `fine_check/`, `diagnosis_fic/`, `report/`). ~390 CPU-h on the cluster (315 jobs).
+
+### 7.20 A batched analytic cost for CMA-ES (2026-12-05)
+
+The project lead's decisions after §7.19: no multistability check for now; validation and test stay Euler; make the analytic cost fast inside CMA-ES, on a GPU where that helps, with the code still running on CPU alone.
+
+**What changed.** `sim/linear_batch.py` (`BatchLinear`) computes the linearised network for all children of a generation at once (jit + vmap, float64, any JAX device). `protocol.AnalyticCost.costs` calls it once per generation; `analytic_costs` (and with it the training phase and the analytic validation) uses it. The steps:
+
+- *Fixed point*: linear.py's search (linearly implicit Euler steps of growing size, then Newton, the same residual test), vectorised over the batch.
+- *Covariance* of the Euler map M = I + dt A with Q = dt B Bᵀ by doubling: S ← S + P S Pᵀ, P ← P² from P = M, until ‖P‖_F ≤ 1e-8. It uses matrix products only, so it runs on a GPU, where scipy's Schur-based Lyapunov solver does not. Convergence proves the map contracts (linear.py's eigenvalue test).
+- *Block structure*: with Balloon–Windkessel the map is block lower triangular (model states; each region's 4 hemodynamic states depend on its own observable only). The products use the blocks (P11, P21, per-region 4×4 P22): about 5× fewer operations for FIC's 408 states.
+- *Surrogate series*: as `linear.surrogate`, with one frame's map M^n assembled from the doubling's powers. The start and kick covariances are factored by eigh with linear._factor's floor, and eigenvector signs are fixed so that devices agree.
+- *FCD*: window statistics from float64 prefix sums; the window × window correlation matrix in 7 × 7 blocks (upper 28 only) in float32 at full precision (no TF32); the histogram counted directly from bin indices.
+- *Deferral*: every draw that linear.py would treat specially is handed back to `LinearModel.linearise` one by one, so linear.py remains the one definition of each status (`stable`, `unstable`, `integrator`, `none`). These are draws whose search fails, whose autodiff Jacobian is not finite, whose BW resting flow is ≤ 0, that have no noise input, whose map does not contract (‖P‖ > 1e12 or no convergence in 50 doublings), or that have a region with zero variance.
+
+Random numbers come from `jax.random`: one key per child, a `fold_in` chain of [seed, model, run, stage, generation] and the child's index, then the surrogate index. A batched surrogate is therefore a different draw of the same Gaussian process than linear.py's numpy one, so runs made before and after this change differ after the first generation.
+
+**Correctness** (`tests/test_linear_batch.py`: 7 fast tests, 3 cluster tests):
+
+| quantity | batch vs linear.py |
+|---|---|
+| FC | 1e-12 (FIC, 24 children) |
+| covariance S | 5e-12 relative |
+| one-frame map M^n | 3e-13 relative |
+| statuses | identical (incl. unstable, `integrator`, BW high flow, saturated logistic) |
+| surrogate lag-0 / lag-1 covariance | within 3% of S and M^n S (40,000 frames) |
+| FCD counts vs `summary.fcd_cdf` on the same series | ≤ 1e-4 of the total |
+| protocol (cluster test, FIC/MFM/Hopf) | statuses equal; 1 − r and d to 1e-8 |
+
+KS over 24 surrogate draws of one child has the same distribution as linear.py's (child 2: 0.496 ± 0.057 vs 0.517 ± 0.063; child 5: 0.174 ± 0.074 vs 0.161 ± 0.067).
+
+An FIC run of 3 generations (1 surrogate) matched the previous code:
+- Generation 0 had the same children and statuses.
+- 1 − r and d agreed to 1.3e-13.
+- KS: means 0.8714 vs 0.8699, correlation 0.992 over children.
+
+Batch size does not change results beyond rounding.
+
+**Speed on one CPU core** (`taskset`, single-threaded XLA; ms per child in one generation of 100, batched vs per-child):
+
+| model | 1 surrogate | 4 surrogates |
+|---|---|---|
+| FIC | 113-141 vs 243 (1.7-2.2x) | 257-296 vs 775 (2.6-3.0x) |
+| MFM | 76-78 vs 173 (2.2x) | 209-216 vs 524 (2.4-2.5x) |
+| Hopf | 64-84 vs 321 (3.8-5.0x) | 180-196 vs 493 (2.5-2.7x) |
+
+Per-generation analytic time in the 3-generation FIC run was 17 / 11 / 11 s, against 33.5 / 30.3 / 30.3 s before. The first generation includes compilation.
+
+FIC per child (1 surrogate):
+
+| stage | time (ms) |
+|---|---|
+| linearisation | 16 |
+| doubling (18 products) | 20 |
+| factors and series | 32 |
+| FCD | 38 |
+
+The FCD's window correlation matrix (~1,118² windows × 2,278 pairs, ~1.4 GFLOP per series) is close to the core's float32 limit. It is now the largest stage, and each extra surrogate adds it again. On CPU the batch is 4 children per call and 1 series per FCD step (`protocol.BATCH["cpu"]`). The chunks are small because a chunk's doubling runs as long as its slowest draw.
+
+**GPU.** The same code runs on a GPU with batches of 100 children and 32 series per FCD step (`BATCH["gpu"]`; set `JAX_PLATFORMS=cuda`, or `submit_fit_protocol.py --gpu`). The validation and test simulations then also run on the GPU. `fit_protocol.py` sets `jax_default_matmul_precision` to float32, so that the simulator's float32 coupling does not drop to TF32. GPU speed and agreement: pending (benchmark job 3784376, H100; every GPU on the cluster was busy on 2026-12-05).
+
+Files: `src/delssome_fm/sim/linear_batch.py`, `src/delssome_fm/sim/protocol.py` (`AnalyticCost.costs`, `BATCH`), `scripts/{fit_protocol,submit_fit_protocol}.py`, `tests/test_linear_batch.py`; benchmark scripts in `outputs/analytic_speed/`.
