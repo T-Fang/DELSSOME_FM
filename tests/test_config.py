@@ -7,7 +7,7 @@ import yaml
 
 from conftest import DATA_CONFIG_PATH
 from delssome_fm.config import (ClusterConfig, CmaesConfig, CorpusConfig, DataConfig, FCAutoencoderConfig,
-                                 GeneralisationConfig,
+                                 GeneralisationConfig, ProtocolConfig,
                                  ReproduceConfig, SimConfig, SplitBounds, Stage1Config,
                                  TrainingDataConfig, ReferenceEvalConfig, load_config)
 
@@ -78,7 +78,7 @@ CONFIG_CLASSES = {"data": DataConfig, "sim": SimConfig, "cluster": ClusterConfig
                   "stage1_d10": Stage1Config, "stage1_sinh_smoke": Stage1Config, "stage1_sinh": Stage1Config, "fc_autoencoder": FCAutoencoderConfig,
                   "reference_eval": ReferenceEvalConfig,
                   "reference_eval_sinh": ReferenceEvalConfig, "cmaes_pilot": CmaesConfig,
-                  "cmaes": CmaesConfig}
+                  "cmaes": CmaesConfig, "fit_protocol": ProtocolConfig}
 
 
 @pytest.mark.parametrize("name,cls", sorted(CONFIG_CLASSES.items()))

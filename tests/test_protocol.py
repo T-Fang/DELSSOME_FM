@@ -1,0 +1,105 @@
+"""The port of the original DELSSOME's CMA-ES (sim/protocol.py).
+
+The cluster test is the gate: fed the children and costs of every recorded run of the paper's
+Euler and DELSSOME arms (scripts/export_original_cmaes.py), `update` must reproduce each run's
+saved final state. The others check the sampler's rules on a synthetic design.
+"""
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from delssome_fm.config import ProtocolConfig, ProtocolModel, load_config
+from delssome_fm.sim import protocol as P
+
+N = 68
+RNG = np.random.default_rng(5)
+DESIGN = np.stack([np.ones(N), RNG.uniform(1.0, 1.6, N), RNG.normal(0, 2, N)], axis=1)
+FIC = ProtocolModel(name="fic", ranges=((1.0, 10.0), (0.0, 5.0), (0.0, 3.0), (0.0005, 0.01)),
+                    p2_correlation=True, train_dt=0.006, train_burn_in_frames=242,
+                    test_dt=0.0005, test_burn_in_frames=204, analytic_dt=0.0005,
+                    initial_state=(0.0, 0.1433408985))
+MFM = ProtocolModel(name="mfm", ranges=((0.0, 1.0), (0.0, 0.5), (1.0, 10.0), (0.0005, 0.01)),
+                    p2_correlation=False, train_dt=0.006, train_burn_in_frames=242,
+                    test_dt=0.0005, test_burn_in_frames=204, analytic_dt=0.0005,
+                    initial_state=(0.001,))
+CONFIG = Path(__file__).resolve().parents[1] / "configs" / "fit_protocol.yaml"
+
+
+def test_the_start_projects_a_uniform_draw_onto_the_coefficients():
+    u = RNG.random(3 * N + 1)
+    s = P.initial_state(u, MFM, DESIGN, 0.2)
+    x = u * np.repeat([1.0, 0.5, 9.0, 0.0095], [N, N, 1, N]) + np.repeat([0, 0, 1, 0.0005], [N, N, 1, N])
+    v = P.expand(s.m, DESIGN)[0]
+    for sl in (slice(0, N), slice(N, 2 * N), slice(2 * N + 1, 3 * N + 1)):   # least squares
+        assert np.allclose(DESIGN.T @ (v[sl] - x[sl]), 0, atol=1e-10)
+    assert v[2 * N] == x[2 * N]
+    assert np.allclose(np.sqrt(np.diag(s.cov)),
+                       np.abs([s.m[0]] * 3 + [s.m[3]] * 3 + [0.4] + [0.0005] * 3))
+    assert s.sigma == 0.2 and not s.p_sigma.any() and not s.p_c.any()
+
+
+def test_children_are_valid_and_reproducible():
+    s = P.initial_state(RNG.random(3 * N + 1), FIC, DESIGN, 0.2)
+    a = P.sample(s, np.random.default_rng(3), FIC, DESIGN, 100, 2_000_000)
+    b = P.sample(s, np.random.default_rng(3), FIC, DESIGN, 100, 2_000_000)
+    assert a.shape == (100, 10) and np.array_equal(a, b)
+    assert P.valid_children(P.expand(a, DESIGN), FIC, DESIGN).all()
+
+
+def test_fic_rejects_w_ei_correlating_the_wrong_way_with_myelin_or_the_gradient():
+    good = np.array([[5, 0, 0, 2, -0.5, 0.1, 1.0, 0.005, 0, 0]], float)
+    v = P.expand(good, DESIGN)
+    assert P.valid_children(v, FIC, DESIGN).all()
+    for col, value in ((4, +0.5), (5, -0.1)):          # w_EI up with myelin / down with gradient
+        bad = good.copy()
+        bad[0, col] = value
+        assert not P.valid_children(P.expand(bad, DESIGN), FIC, DESIGN)[0]
+
+
+def test_out_of_range_children_are_rejected():
+    c = np.array([[0.5, 0, 0, 0.2, 0, 0, 5.0, 0.005, 0, 0]], float)
+    assert P.valid_children(P.expand(c, DESIGN), MFM, DESIGN)[0]
+    c[0, 6] = 10.5                                       # G above 10
+    assert not P.valid_children(P.expand(c, DESIGN), MFM, DESIGN)[0]
+
+
+def test_parents_are_the_lowest_finite_totals():
+    cost = np.array([[0.3, 0.1, 0.1], [np.nan, 0, 0], [0.1, 0.1, 0.1], [0.9, 0, 0]])
+    assert list(P.parents(cost, 2)) == [2, 0]
+    assert list(P.parents(cost, 10)) == [2, 0, 3]
+    assert len(P.parents(np.full((3, 3), np.nan), 10)) == 0
+
+
+def test_the_first_update_keeps_the_evolution_path_of_c_off():
+    """At k = 0 the original divides by sqrt(0): its indicator is 0, so p_c only decays."""
+    s = P.initial_state(RNG.random(3 * N + 1), MFM, DESIGN, 0.2)
+    sel = s.m + RNG.normal(0, 0.01, (10, 10))
+    with np.errstate(all="raise"):
+        t = P.update(s, sel, np.linspace(1, 2, 10), 0)
+    assert not t.p_c.any()
+    assert np.allclose(t.m, sel.T @ ((1 / np.linspace(1, 2, 10)) / np.sum(1 / np.linspace(1, 2, 10))))
+    with pytest.raises(ValueError):
+        P.update(s, sel, np.r_[np.nan, np.ones(9)], 1)
+
+
+@pytest.mark.cluster
+@pytest.mark.parametrize("arm", ["euler", "delssome"])
+@pytest.mark.parametrize("model", ["fic", "mfm", "hopf"])
+def test_update_replays_every_recorded_run(model, arm):
+    cfg = load_config(CONFIG, ProtocolConfig)
+    path = cfg.original_export_dir / f"{model}_{arm}.npz"
+    if not path.is_file():
+        pytest.skip(f"{path} missing: run scripts/export_original_cmaes.py")
+    d = np.load(path)
+    m = cfg.models[P.model_index(cfg, model)]
+    design = P.design_matrix(cfg)
+    for s in range(len(d["torch_seed"])):
+        st = P.replay(d["init_uniform"][s], d["train_coefs"][s], d["train_cost"][s], m, design,
+                      cfg.sigma0, cfg.parents)
+        for k in ("m", "sigma", "cov", "p_sigma", "p_c"):
+            a, b = np.asarray(getattr(st, k)), d[k][s]
+            assert np.max(np.abs(a - b)) <= 1e-8 * np.max(np.abs(b)), (model, arm, s, k)
+    children = P.expand(d["train_coefs"].reshape(-1, 10), design)
+    assert P.valid_children(children, m, design).all()

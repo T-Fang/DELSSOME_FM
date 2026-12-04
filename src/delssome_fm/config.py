@@ -292,6 +292,47 @@ class CmaesConfig:
 
 
 @dataclass(frozen=True)
+class ProtocolModel:
+    """One reference model under the original DELSSOME's fitting protocol (sim/protocol.py;
+    tzeng DELSSOME_plus/scripts/CBIG_*_optimizer.py and config/HCPYA_CMAES_main_*.ini)."""
+
+    name: str                             # reference card: mfm | fic | hopf
+    ranges: tuple[tuple[float, float], ...]   # 4 rows [low, high] (inclusive): p1, p2, G, sigma
+    p2_correlation: bool                  # FIC: reject children whose p2 (w_EI) correlates
+                                          # positively with myelin or negatively with the gradient
+    train_dt: float                       # s, Euler step of the CMA-ES and validation simulations
+    train_burn_in_frames: int             # 5000 warm-up steps + t_pre, at train_dt, in frames
+    test_dt: float                        # s, Euler step of the test simulations
+    test_burn_in_frames: int
+    analytic_dt: float                    # s, the step of the map the linearised network uses
+    initial_state: tuple[float, ...]      # (V,) the original's; FIC's S_E is solved (fic.py)
+
+
+@dataclass(frozen=True)
+class ProtocolConfig:
+    """configs/fit_protocol.yaml: CMA-ES fits of the reference models under the original
+    DELSSOME protocol (Zeng et al. 2026 §2.3, SI S2), with the training-phase cost from the
+    linearised network (sim/protocol.py; requested 2026-12-04)."""
+
+    original_input_dir: Path      # tzeng DELSSOME_plus/input/HCPYA/DK68: SC/FC/FCD_CDF_<mode>,
+                                  # myelin.csv, rsfc_gradient.csv
+    original_export_dir: Path     # scripts/export_original_cmaes.py output
+    output_dir: Path
+    seed: int
+    n_seeds: int                  # CMA-ES runs per model and arm (the paper: 50)
+    epochs: int                   # generations (100)
+    population: int               # children per generation (100)
+    parents: int                  # best children that update the distribution (10)
+    sigma0: float                 # initial step size (0.2)
+    max_draws: int                # rejection sampling gives up after this many draws in a
+                                  # generation (the original: 20000 x population)
+    max_attempts: int             # restarts with a new seed when the first generation fails
+    n_dup: int                    # simulations per Euler cost (3: FC averaged, FCD summed)
+    batch_size: int               # simulations per jit call
+    models: tuple[ProtocolModel, ...]
+
+
+@dataclass(frozen=True)
 class ClusterConfig:
     """configs/cluster.yaml: how jobs are submitted through CBIG_pbsubmit (cluster/submit.py)."""
 

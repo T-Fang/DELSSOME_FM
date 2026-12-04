@@ -1,0 +1,59 @@
+# CMA-ES fits of the reference models under the original DELSSOME protocol (Zeng et al. 2026
+# §2.3, SI S2; sim/protocol.py), with the training-phase cost from the linearised network
+# instead of Euler simulation (requested 2026-12-04). Every field is required.
+#
+# The protocol, as coded in tzeng DELSSOME_plus/scripts/CBIG_*_optimizer.py and
+# config/HCPYA_CMAES_main_*.ini: the HCP-YA test participants split into FIC-inversion train
+# (57), validation (56) and test (56) groups, each with its own group SC, FC and FCD CDF
+# (input/HCPYA/DK68/*_<mode>). CMA-ES runs on the train group; the best child of each epoch
+# is evaluated on the validation group (Euler, train_dt, 3 simulations); the best of those on
+# the test group (Euler, test_dt, 3 simulations). 50 runs per model with different seeds.
+
+original_input_dir: /mnt/nas/CSC21/Yeolab/Users/tzeng/Python/DELSSOME_plus/input/HCPYA/DK68
+original_export_dir: /home/ftian/storage/projects/DELSSOME-FM/outputs/fit_protocol/original
+output_dir: /home/ftian/storage/projects/DELSSOME-FM/outputs/fit_protocol
+
+seed: 20261204
+n_seeds: 50
+epochs: 100
+population: 100
+parents: 10
+sigma0: 0.2
+max_draws: 2000000          # 20000 x population, as the original
+max_attempts: 10            # the original's 'trials'
+n_dup: 3
+batch_size: 30
+
+# ranges: [low, high] of p1, p2, G, sigma in the original's parameter vector (search_range in
+# train_*). burn-in frames = (5000 warm-up steps x dt + t_pre) / TR, rounded:
+# MFM/FIC (30 s + 144 s) / 0.72 = 242 at 6 ms, (2.5 s + 144 s) / 0.72 = 204 at 0.5 ms;
+# Hopf (5 s + 72 s) / 0.72 = 107 at 1 ms. FIC's w_EI range is [0, 5] for any FC (wEI_a..d of
+# the .ini). The linearised network uses the test step (its cost does not depend on it).
+models:
+  - name: mfm
+    ranges: [[0.0, 1.0], [0.0, 0.5], [1.0, 10.0], [0.0005, 0.01]]
+    p2_correlation: false
+    train_dt: 0.006
+    train_burn_in_frames: 242
+    test_dt: 0.0005
+    test_burn_in_frames: 204
+    analytic_dt: 0.0005
+    initial_state: [0.001]
+  - name: fic
+    ranges: [[1.0, 10.0], [0.0, 5.0], [0.0, 3.0], [0.0005, 0.01]]
+    p2_correlation: true
+    train_dt: 0.006
+    train_burn_in_frames: 242
+    test_dt: 0.0005
+    test_burn_in_frames: 204
+    analytic_dt: 0.0005
+    initial_state: [0.0, 0.1433408985]
+  - name: hopf
+    ranges: [[-1.0, 0.0], [0.0, 12.56], [0.0, 3.0], [0.0005, 0.01]]
+    p2_correlation: false
+    train_dt: 0.001
+    train_burn_in_frames: 107
+    test_dt: 0.001
+    test_burn_in_frames: 107
+    analytic_dt: 0.001
+    initial_state: [0.0, 0.0]
