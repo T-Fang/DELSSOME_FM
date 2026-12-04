@@ -128,7 +128,7 @@ From the paper and SI in `docs/` (Zeng, Tian et al., bioRxiv 2025.04.07.647497, 
   - Euler steps: dt = 6 ms (tzeng) or 5 ms (lifespan_EI) during CMA-ES, and 0.5 ms for the final test cost. Hopf uses 1 ms throughout.
   - Noise is σ·√dt·ξ, drawn independently for each state variable.
   - Each run starts with 5,000 warm-up steps, then burn-in (2.4 min, or 1.2 min for Hopf) and 14.4 min of simulation. BOLD is sampled every TR, so 1200 frames remain after burn-in is dropped.
-  - FIC-inversion runs used the group SC of the 680 training subjects throughout, rescaled to SC × 0.02 / max.
+  - FIC-inversion runs read each mode's own group SC (`input/HCPYA/DK68/SC_{train,validation,test}.csv`, `sc_mat = SC_{mode}.csv` in `CBIG_CMAES_main_*.py`), rescaled to SC × 0.02 / max. The three files differ (largest entry difference 4.3 on a maximum of 10.5). SI S2 says the 680-subject training SC was used throughout; the code does not do that. Only myelin and the FC gradient come from the 680 training subjects (`input/HCPYA/DK68/notes.txt`). (Corrected 2026-12-04; an earlier version of this line repeated the SI.)
 - **Recorded costs on the HCP-YA FIC-inversion test group** (mean over 50 CMA-ES seeds, Euler arm). Source: `tzeng:Python/DELSSOME_plus/params/<model>_HCPYA/trial1/test/seed*/test_results.pth`, which matches `tzeng:Python/DELSSOME_plus/analysis/source_data/source_data.xlsx`. These are the numbers behind Figs 3c and 5b,e, and the targets for the build-step-6 gate.
 
   | Model | Mean 1 − r | Mean d | Mean KS | Mean total | Median total | Min total |
