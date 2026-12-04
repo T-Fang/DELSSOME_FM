@@ -1082,12 +1082,14 @@ The project lead's decisions after §7.19: no multistability check for now; vali
 
 **What changed.** `sim/linear_batch.py` (`BatchLinear`) computes the linearised network for all children of a generation at once (jit + vmap, float64, any JAX device). `protocol.AnalyticCost.costs` calls it once per generation; `analytic_costs` (and with it the training phase and the analytic validation) uses it. The steps:
 
-- *Fixed point*: linear.py's search (linearly implicit Euler steps of growing size, then Newton, the same residual test), vectorised over the batch.
+- *Fixed point*: linear.py's search (linearly implicit Euler steps of growing size, then Newton, the same residual test), run over the whole chunk. Jacobians follow `linear.jacobian`: autodiff, with a non-finite entry (a saturated Wong-Wang or logistic: inf × 0) replaced by its central finite difference. The finite differences are computed only when some draw of the chunk needs them.
 - *Covariance* of the Euler map M = I + dt A with Q = dt B Bᵀ by doubling: S ← S + P S Pᵀ, P ← P² from P = M, until ‖P‖_F ≤ 1e-8. It uses matrix products only, so it runs on a GPU, where scipy's Schur-based Lyapunov solver does not. Convergence proves the map contracts (linear.py's eigenvalue test).
 - *Block structure*: with Balloon–Windkessel the map is block lower triangular (model states; each region's 4 hemodynamic states depend on its own observable only). The products use the blocks (P11, P21, per-region 4×4 P22): about 5× fewer operations for FIC's 408 states.
 - *Surrogate series*: as `linear.surrogate`, with one frame's map M^n assembled from the doubling's powers. The start and kick covariances are factored by eigh with linear._factor's floor, and eigenvector signs are fixed so that devices agree.
 - *FCD*: window statistics from float64 prefix sums; the window × window correlation matrix in 7 × 7 blocks (upper 28 only) in float32 at full precision (no TF32); the histogram counted directly from bin indices.
-- *Deferral*: every draw that linear.py would treat specially is handed back to `LinearModel.linearise` one by one, so linear.py remains the one definition of each status (`stable`, `unstable`, `integrator`, `none`). These are draws whose search fails, whose autodiff Jacobian is not finite, whose BW resting flow is ≤ 0, that have no noise input, whose map does not contract (‖P‖ > 1e12 or no convergence in 50 doublings), or that have a region with zero variance.
+- *Deferral*: every draw that linear.py would treat specially is handed back to `LinearModel.linearise` one by one, so linear.py remains the one definition of each status (`stable`, `unstable`, `integrator`, `none`). These are draws whose search fails (linear.py then runs the noise-free map for 300 s and polishes with Newton), whose BW resting flow is ≤ 0, that have no noise input, whose map does not contract (‖P‖ > 1e12 or no convergence in 50 doublings), or that have a region with zero variance.
+
+- *Training fallback*: a child without an analytic answer is simulated (the working policy) by its own `EulerCost` with a batch of `n_dup` = 3. The validation evaluator's batch of 30 padded one child's 3 simulations to 30, which made such a child cost 10× too much (Hopf: 49 s instead of 7 s; same cost to the last digit, since simulation j of child i draws its own noise). This waste was also in the §7.19 runs.
 
 Random numbers come from `jax.random`: one key per child, a `fold_in` chain of [seed, model, run, stage, generation] and the child's index, then the surrogate index. A batched surrogate is therefore a different draw of the same Gaussian process than linear.py's numpy one, so runs made before and after this change differ after the first generation.
 
@@ -1102,8 +1104,15 @@ Random numbers come from `jax.random`: one key per child, a `fold_in` chain of [
 | surrogate lag-0 / lag-1 covariance | within 3% of S and M^n S (40,000 frames) |
 | FCD counts vs `summary.fcd_cdf` on the same series | ≤ 1e-4 of the total |
 | protocol (cluster test, FIC/MFM/Hopf) | statuses equal; 1 − r and d to 1e-8 |
+| saturated logistic (autodiff Jacobian not finite) | answered by the batch; FC equal to linear.py's |
 
-KS over 24 surrogate draws of one child has the same distribution as linear.py's (child 2: 0.496 ± 0.057 vs 0.517 ± 0.063; child 5: 0.174 ± 0.074 vs 0.161 ± 0.067).
+KS has the same distribution as linear.py's. The check used children where CMA-ES ends up: one child each from generations 60-99 of 20 recorded runs per model, 16 single-surrogate KS values per path (`outputs/analytic_speed/ks_equiv.py`):
+
+| model | children | mean KS, per-child / batch | paired difference ± SE | χ² of per-child z (df) |
+|---|---|---|---|---|
+| FIC | 20 | 0.3477 / 0.3475 | −0.0002 ± 0.0058 | 23.1 (20) |
+| MFM | 17 | 0.4290 / 0.4315 | +0.0025 ± 0.0037 | 11.8 (17) |
+| Hopf | 19 | 0.2615 / 0.2655 | +0.0039 ± 0.0055 | 10.0 (19) |
 
 An FIC run of 3 generations (1 surrogate) matched the previous code:
 - Generation 0 had the same children and statuses.
@@ -1133,6 +1142,22 @@ FIC per child (1 surrogate):
 
 The FCD's window correlation matrix (~1,118² windows × 2,278 pairs, ~1.4 GFLOP per series) is close to the core's float32 limit. It is now the largest stage, and each extra surrogate adds it again. On CPU the batch is 4 children per call and 1 series per FCD step (`protocol.BATCH["cpu"]`). The chunks are small because a chunk's doubling runs as long as its slowest draw.
 
-**GPU.** The same code runs on a GPU with batches of 100 children and 32 series per FCD step (`BATCH["gpu"]`; set `JAX_PLATFORMS=cuda`, or `submit_fit_protocol.py --gpu`). The validation and test simulations then also run on the GPU. `fit_protocol.py` sets `jax_default_matmul_precision` to float32, so that the simulator's float32 coupling does not drop to TF32. GPU speed and agreement: pending (benchmark job 3784376, H100; every GPU on the cluster was busy on 2026-12-05).
+**Whole CMA-ES runs on the cluster** (commit e96fb0a; 3 models × 1 and 4 surrogates × seeds 0-4, one CPU each, against the same seeds of the §7.19 runs; medians; `outputs/fit_protocol/<model>_analytic<S>_batch2/`, table `outputs/analytic_speed/runs_batch2_e96fb0a.md`):
+
+| model | S | training s (new / old) | Euler validation s | test s | run s (new / old) | speed-up |
+|---|---|---|---|---|---|---|
+| FIC | 1 | 1,072 / 2,951 | 132 / 149 | 40 / 45 | 1,254 / 3,173 | 2.5x |
+| FIC | 4 | 3,014 / 7,193 | 139 / 138 | 41 / 43 | 3,219 / 7,441 | 2.3x |
+| MFM | 1 | 1,385 / 2,155 | 104 / 107 | 33 / 37 | 1,530 / 2,316 | 1.5x |
+| MFM | 4 | 3,068 / 6,466 | 98 / 110 | 33 / 36 | 3,221 / 6,667 | 2.1x |
+| Hopf | 1 | 970 / 1,369 | 464 / 475 | 17 / 18 | 1,459 / 1,873 | 1.3x |
+| Hopf | 4 | 1,840 / 3,563 | 439 / 505 | 16 / 19 | 2,311 / 4,121 | 1.8x |
+
+- *Node speed.* Cluster nodes differ in speed by up to ~40%. 25 of these 30 runs ran on node4, the slowest, while the old runs were spread over node4-6. The same MFM generation takes the same time with the old and the new code on one local core, but 9-10 s per generation on node4 against 6.8-7.0 s on node5. The single-core table above is the clean comparison.
+- *What is left.* Hopf's run is now dominated by the paper's Euler validation (300 simulations at 1 ms, ~450 s) and by simulating its `integrator` children (0-180 per run, ~7.7 s each since the fallback fix, 25 s before). MFM's remaining deferrals are draws whose fixed-point search fails; linear.py then runs the noise-free map for 300 s (~0.35 s per draw).
+- *Agreement of whole runs.* Generation 0 was identical in all 30 runs: same children and statuses, 1 − r and d to 8e-13, the same mean KS. Runs whose children were never deferred reproduce exactly, test costs included (all FIC seeds; Hopf seeds 2 and 4; MFM seed 0). A run with a deferred child changes from there on: that child's surrogates come from numpy, the others' from `jax.random`.
+- *Test costs.* The new runs' mean test cost is higher in all 6 arms, but mostly through single seeds, e.g. MFM seed 4 at 2.26 after a normal validation cost of 0.69 (the near-bifurcation failure on the test group's SC, §7.19). Training and validation minima are alike: mean best training cost new / old FIC 0.56 / 0.57, MFM 0.43 / 0.42, Hopf 0.42 / 0.41. The KS check above shows the cost is the same random function. Five seeds cannot resolve differences of ~0.05 between runs (run SD 0.14-0.47).
+
+**GPU.** The same code runs on a GPU with batches of 100 children and 32 series per FCD step (`BATCH["gpu"]`; set `JAX_PLATFORMS=cuda,cpu`, or `submit_fit_protocol.py --gpu`). The Euler validation then simulates its epochs × n_dup = 300 runs in one batch, and the test also runs on the GPU. Children the batch defers go through linear.py on the host CPU (`AnalyticCost.host`): that path takes one draw at a time, and its 600,000-step fallback would take seconds as a GPU loop. `fit_protocol.py` sets `jax_default_matmul_precision` to float32, so that the simulator's float32 coupling does not drop to TF32. GPU speed and agreement: pending. Benchmark job 3784376 (H100, queued since 2026-12-05 00:31; every GPU on the cluster was busy) runs `outputs/analytic_speed/gpu_bench.sh`: batch vs reference on the GPU (`compare.py`), per-generation and per-stage times, and 10-generation runs of each model (output `outputs/jobs/analytic_gpu_bench_*.out`, `outputs/analytic_speed/gpu_runs/`). No GPU code path has been run yet; the CPU path is the tested one.
 
 Files: `src/delssome_fm/sim/linear_batch.py`, `src/delssome_fm/sim/protocol.py` (`AnalyticCost.costs`, `BATCH`), `scripts/{fit_protocol,submit_fit_protocol}.py`, `tests/test_linear_batch.py`; benchmark scripts in `outputs/analytic_speed/`.
