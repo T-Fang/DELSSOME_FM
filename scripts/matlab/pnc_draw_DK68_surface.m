@@ -1,5 +1,5 @@
-function pnc_draw_DK68_surface(values, show, threshold, cmap, fig_title, cbar_label, out_png, mesh_name)
-% pnc_draw_DK68_surface(values, show, threshold, cmap, fig_title, cbar_label, out_png, mesh_name)
+function pnc_draw_DK68_surface(values, show, threshold, cmap, fig_title, cbar_label, out_png, mesh_name, ticks)
+% pnc_draw_DK68_surface(values, show, threshold, cmap, fig_title, cbar_label, out_png, mesh_name, ticks)
 %
 % One DK68 map on an inflated FreeSurfer average surface (left lateral and medial on top, right
 % lateral and medial below), Yeo 7-network boundaries and the medial wall in black, regions with
@@ -27,10 +27,14 @@ function pnc_draw_DK68_surface(values, show, threshold, cmap, fig_title, cbar_la
 %   cbar_label colour bar label (may be '')
 %   out_png    output file
 %   mesh_name  optional, default 'fsaverage6' ('fsaverage5' also works; CBIG's reader refuses
-%              fsaverage's aparc: more than 5 unlabelled vertices)
+%              fsaverage's aparc: more than 5 unlabelled vertices); [] = the default
+%   ticks      optional 1 x 2 cell, the colour bar's end labels (tex); default the two values
 
-if nargin < 8
+if nargin < 8 || isempty(mesh_name)
     mesh_name = 'fsaverage6';
+end
+if nargin < 9
+    ticks = {num2str(threshold(1), '%0.3g'), num2str(threshold(2), '%0.3g')};
 end
 values = values(:);
 show = logical(show(:));
@@ -100,8 +104,7 @@ end
 ax1 = axes('Position', [0 0 1 1], 'Visible', 'off');
 colormap(ax1, cmap);
 set(ax1, 'CLim', threshold);
-cb = colorbar(ax1, 'horiz', 'Position', [0.33 0.5 0.24 0.022], 'XTick', threshold, ...
-              'XTickLabel', {num2str(threshold(1), '%0.3g'), num2str(threshold(2), '%0.3g')});
+cb = colorbar(ax1, 'horiz', 'Position', [0.33 0.5 0.24 0.022], 'XTick', threshold, 'XTickLabel', ticks);
 cb.FontSize = 18;
 if ~isempty(cbar_label)
     cb.Label.String = cbar_label;

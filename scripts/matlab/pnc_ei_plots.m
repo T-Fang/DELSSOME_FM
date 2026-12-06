@@ -11,12 +11,13 @@ function pnc_ei_plots(mat_file, out_dir)
 %   age_slope_<arm>.png          regional age slope of E/I (figure 4C), silver grey = FDR q >= 0.05
 %   cognition_d_<arm>.png        regional Cohen's d, low - high (figure 5D), silver grey = FDR q >= 0.05
 %   mean_ei_<arm>.png            regional E/I, mean of the 29 age groups
-%   age_slope_maps.png, cognition_d_maps.png, mean_ei_maps.png   the arms' maps stacked
+%   cognition_d_own_<arm>.png    Cohen's d with the analytic arms on their own Q1-Q3 scale
+%   <map>_maps.png               each map's arms stacked
 %
 % Colour maps as pFIC: 'cool'; for the age slope cyan = steeper decline, for Cohen's d the map is
 % flipped so that cyan = larger effect, for E/I cyan = lower. One colour scale per map type,
-% shared by all arms ([min max] over the arms). Map definitions: pnc_ei_map_specs.m (shared
-% with the freeview maps of render_freeview_maps.sh).
+% shared by the arms (fixed, or [min max] over the arms), except cognition_d_own. Map
+% definitions: pnc_ei_map_specs.m (shared with the freeview maps of render_freeview_maps.sh).
 %
 % mat_file is written by scripts/pnc_ei_figures.py (statistics from scripts/pnc_ei_report.py:
 % the original analysis_PNC.py's): age (29 x 1), arms and labels (cells), reference, and one
@@ -145,11 +146,12 @@ end
 
 %% surface maps (map definitions shared with the freeview version: pnc_ei_map_specs.m)
 for spec = pnc_ei_map_specs()
-    [values, show, threshold] = pnc_ei_map_values(S, arms, spec);
+    [values, show, threshold, ticks] = pnc_ei_map_values(S, arms, spec);
     files = cell(n, 1);
     for k = 1:n
         files{k} = fullfile(out_dir, sprintf('%s_%s.png', spec.name, arms{k}));
-        pnc_draw_DK68_surface(values(:, k), show(:, k), threshold, spec.cmap, labels{k}, spec.label, files{k});
+        pnc_draw_DK68_surface(values(:, k), show(:, k), threshold(k, :), spec.cmap, labels{k}, ...
+                              spec.label, files{k}, [], ticks(k, :));
         fprintf('wrote %s\n', files{k});
     end
     pnc_stack_images(files, fullfile(out_dir, sprintf('%s_maps.png', spec.name)), 40);

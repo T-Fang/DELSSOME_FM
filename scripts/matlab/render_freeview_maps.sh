@@ -4,7 +4,7 @@
 #
 #   bash scripts/matlab/render_freeview_maps.sh <report_data.mat> <out_dir> [map ...]
 #
-# map: age_slope, cognition_d, mean_ei (default: all three). report_data.mat is written by
+# map: age_slope, cognition_d, mean_ei, cognition_d_own (default: all four). report_data.mat is written by
 # scripts/pnc_ei_figures.py. Steps: MATLAB writes one annot pair per map and arm
 # (pnc_ei_freeview_maps.m 'prepare'), freeview takes four screenshots of each (lateral and
 # medial, both hemispheres; ImageMagick trims them as CBIG_TrimFreeviewScreenshotCommand),
@@ -22,7 +22,7 @@
 set -euo pipefail
 
 usage() {
-    echo "usage: bash scripts/matlab/render_freeview_maps.sh <report_data.mat> <out_dir> [age_slope|cognition_d|mean_ei ...]" >&2
+    echo "usage: bash scripts/matlab/render_freeview_maps.sh <report_data.mat> <out_dir> [age_slope|cognition_d|mean_ei|cognition_d_own ...]" >&2
     exit 2
 }
 die() { echo "render_freeview_maps: $*" >&2; exit 1; }
@@ -34,11 +34,11 @@ mkdir -p "$2"
 out=$(realpath "$2")
 shift 2
 maps=("$@")
-[ ${#maps[@]} -gt 0 ] || maps=(age_slope cognition_d mean_ei)
+[ ${#maps[@]} -gt 0 ] || maps=(age_slope cognition_d mean_ei cognition_d_own)
 for m in "${maps[@]}"; do
     case "$m" in
-        age_slope|cognition_d|mean_ei) ;;
-        *) die "unknown map '$m'; expected age_slope, cognition_d or mean_ei" ;;
+        age_slope|cognition_d|mean_ei|cognition_d_own) ;;
+        *) die "unknown map '$m'; expected age_slope, cognition_d, mean_ei or cognition_d_own" ;;
     esac
 done
 case "$mat$out" in

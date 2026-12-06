@@ -27,7 +27,7 @@ function pnc_ei_freeview_maps(step, mat_file, out_dir, maps, work_dir)
 % scale); each region is labelled and projected once (the original projects the values of
 % every map), so the same vertices carry the same region in every map.
 %
-% maps: cell of names from pnc_ei_map_specs.m (age_slope, cognition_d, mean_ei); colour
+% maps: cell of names from pnc_ei_map_specs.m (age_slope, cognition_d, mean_ei, cognition_d_own); colour
 % conventions and scales as the MATLAB surface maps of pnc_ei_plots.m.
 
 maps = cellstr(maps);
@@ -63,14 +63,16 @@ if fid < 0
     error('pnc_ei_freeview_maps: cannot write %s', jobs);
 end
 for spec = pnc_ei_map_specs(maps)
-    [values, show, threshold] = pnc_ei_map_values(S, arms, spec);
-    colorbar_image(spec.cmap, threshold, spec.label, fullfile(views, [spec.name '_colorbar.png']));
+    [values, show, threshold, ticks] = pnc_ei_map_values(S, arms, spec);
     for k = 1:numel(arms)
         name = [spec.name '_' arms{k}];
+        % one colour bar per arm: arms may have their own scale (spec.own_arms)
+        colorbar_image(spec.cmap, threshold(k, :), ticks(k, :), spec.label, ...
+                       fullfile(views, [name '_colorbar.png']));
         lh_annot = fullfile(work_dir, [name '_lh.annot']);
         rh_annot = fullfile(work_dir, [name '_rh.annot']);
         % colour table row 1 = label 0 (medial wall, network boundary), row r + 1 = region r
-        table = [0 0 0; region_colors(values(:, k), show(:, k), threshold, spec.cmap)];
+        table = [0 0 0; region_colors(values(:, k), show(:, k), threshold(k, :), spec.cmap)];
         CBIG_pFIC_parcellation_to_annot(lh_region, rh_region, lh_annot, rh_annot, table);
         title_image(labels{k}, fullfile(views, [name '_title.png']));
         fprintf(fid, '%s %s %s\n', name, lh_annot, rh_annot);
@@ -86,10 +88,10 @@ S = load(mat_file);
 arms = cellstr(S.arms);
 views = fullfile(out_dir, 'views');
 for spec = pnc_ei_map_specs(maps)
-    cbar = read_rgb(fullfile(views, [spec.name '_colorbar.png']));
     files = cell(numel(arms), 1);
     for k = 1:numel(arms)
         name = [spec.name '_' arms{k}];
+        cbar = read_rgb(fullfile(views, [name '_colorbar.png']));
         view = @(v) read_rgb(fullfile(views, [name '_' v '.png']));
         lh_lateral = view('lh_lateral');
         rh_lateral = view('rh_lateral');
@@ -154,13 +156,12 @@ rgb(~show(:), :) = repmat([192 192 192], sum(~show(:)), 1);
 end
 
 
-function colorbar_image(cmap, threshold, label, file)
+function colorbar_image(cmap, threshold, ticks, label, file)
 f = figure('Visible', 'off', 'Position', [100 100 1000 220], 'Color', 'w');
 ax = axes(f, 'Position', [0 0 1 1], 'Visible', 'off');
 colormap(ax, cmap);
 set(ax, 'CLim', threshold);
-cb = colorbar(ax, 'horiz', 'Position', [0.3 0.55 0.4 0.18], 'XTick', threshold, ...
-              'XTickLabel', {num2str(threshold(1), '%0.3g'), num2str(threshold(2), '%0.3g')});
+cb = colorbar(ax, 'horiz', 'Position', [0.3 0.55 0.4 0.18], 'XTick', threshold, 'XTickLabel', ticks);
 cb.FontSize = 22;
 cb.Label.String = label;
 cb.Label.FontSize = 20;
