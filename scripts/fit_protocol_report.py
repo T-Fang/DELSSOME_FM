@@ -19,12 +19,15 @@ from delssome_fm.sim.protocol import SOURCES, STATUSES
 MODELS = ("fic", "mfm", "hopf")
 LABEL = {"fic": "FIC", "mfm": "MFM", "hopf": "Hopf"}
 TERMS = ("1 - r", "d", "KS")
-# the original Euler arm's training phase, from its own logs (tzeng logs/CMAES/<model>/trial1/
-# 10_out.log: sum of 'Epoch k elapsed time'; validation 'Validation elapsed time'); Hopf's
-# logs are not readable
-ORIGINAL_EULER_S = {"fic": (88378.0, 862.0), "mfm": (52242.0, 478.0)}
-# DELSSOME's training-phase speed-up over Euler, paper Figs 3b, 5a, 5d
-PAPER_SPEEDUP = {"fic": 2000, "mfm": 1500, "hopf": 8000}
+# The original runs' own times (training phase, Euler validation, test simulation; seconds, 1 CPU,
+# torch on CPU), medians over the 50 seeds of each arm, from tzeng logs/CMAES/<model>/<trial>/
+# <seed>_out.log ('Epoch k elapsed time' summed; 'Validation elapsed time'; the last simulation
+# timing = the test). Euler = logs pFIC/trial1, pMFM/trial1, Hopf/trial1; DELSSOME = pFIC/trial3
+# (written to params trial6, copied to trial3), pMFM/trial4, Hopf/trial2.
+# outputs/analytic_speed/original_timing.py -> original_timing.md (2026-12-07).
+ORIGINAL_S = {"fic": {"Euler": (89609.0, 856.0, 841.0), "DELSSOME": (55.0, 1124.0, 1167.0)},
+              "mfm": {"Euler": (63324.0, 546.0, 588.0), "DELSSOME": (42.0, 791.0, 808.0)},
+              "hopf": {"Euler": (390170.0, 3772.0, 238.0), "DELSSOME": (53.0, 3871.0, 245.0)}}
 COLOURS = ("#257de0", "#f47230", "#00b894", "#f2a600")    # dataviz default slots 1-4
 
 
@@ -142,11 +145,8 @@ def main() -> None:
         md += ["", "Run time per CMA-ES run (seconds, one CPU; median over runs):", "",
                "| arm | training phase | Euler validation | analytic validation | test |",
                "|---|---|---|---|---|"]
-        if m in ORIGINAL_EULER_S:
-            tr, va = ORIGINAL_EULER_S[m]
-            md.append(f"| original Euler (torch, train dt; its log) | {tr:.0f} | {va:.0f} | - | - |")
-            md.append(f"| DELSSOME (paper: {PAPER_SPEEDUP[m]}x faster training) | "
-                      f"{tr / PAPER_SPEEDUP[m]:.0f} | {va:.0f} | - | - |")
+        for arm, (tr, va, te) in ORIGINAL_S[m].items():
+            md.append(f"| original {arm} (torch; its logs, median of 50) | {tr:.0f} | {va:.0f} | - | {te:.0f} |")
         acc = cfg.output_dir / "accuracy" / f"{m}.npz"
         if acc.is_file():
             z = np.load(acc)
