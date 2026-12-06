@@ -34,8 +34,8 @@ end
 grey = [105 105 105] / 255;
 
 %% age: mean E/I vs age (figure 4B style)
-f = figure('Visible', 'off', 'Position', [100 100 450 * n 470], 'Color', 'w', ...
-           'DefaultAxesFontSize', 13, 'DefaultAxesTickDir', 'out', 'DefaultAxesLineWidth', 2);
+f = figure('Visible', 'off', 'Position', [100 100 480 * n 520], 'Color', 'w', ...
+           'DefaultAxesFontSize', 19, 'DefaultAxesTickDir', 'out', 'DefaultAxesLineWidth', 2);
 t = tiledlayout(f, 1, n, 'TileSpacing', 'loose', 'Padding', 'loose');
 axs = gobjects(n, 1);
 lo_hi = [inf -inf];
@@ -53,17 +53,18 @@ for k = 1:n
     patch([xs; flipud(xs)], [ci(:, 1); flipud(ci(:, 2))], 'r', 'FaceColor', [1 0.8 0.8], ...
           'EdgeColor', 'none', 'FaceAlpha', 0.5);
     plot(xs, yp, 'r-', 'LineWidth', 2);
-    plot(x, y, '.', 'Color', grey, 'MarkerSize', 15);
+    plot(x, y, '.', 'Color', grey, 'MarkerSize', 22);
     hold off
     xlim([floor(min(x)) - 0.5, ceil(max(x)) + 0.5]);
+    % axes first: setting the axes FontSize afterwards would rescale the labels
+    set(axs(k), 'TickDir', 'out', 'LineWidth', 2, 'FontSize', 19, 'Box', 'off');
     title({labels{k}, sprintf('r = %.2f, p = %s, %d/68 regions', A.r_age, fmt_p(A.p_age), A.sig_age)}, ...
-          'FontWeight', 'normal', 'FontSize', 11, 'Interpreter', 'none');
-    set(axs(k), 'TickDir', 'out', 'LineWidth', 2, 'FontSize', 13, 'Box', 'off');
-    xlabel('group-average age (years)');
+          'FontWeight', 'normal', 'FontSize', 18, 'Interpreter', 'none');
+    xlabel('group-average age (years)', 'FontSize', 20);
 end
 linkaxes(axs, 'y');
 ylim(axs(1), lo_hi + [-0.08 0.08] * diff(lo_hi));
-left_ylabel(axs(1), 'mean cortical E/I ratio');
+left_ylabel(axs(1), 'mean cortical E/I ratio', 21, -0.17);
 save_fig(f, fullfile(out_dir, 'age_scatter'));
 
 %% cognition: high vs low (figure 5C style)
@@ -102,8 +103,9 @@ others = arms(~strcmp(arms, ref));
 if any(strcmp(arms, ref)) && ~isempty(others)
     R = S.(ref);
     m = numel(others);
-    f = figure('Visible', 'off', 'Position', [100 100 400 * m 800], 'Color', 'w');
+    f = figure('Visible', 'off', 'Position', [100 100 480 * m 960], 'Color', 'w');
     t = tiledlayout(f, 2, m, 'TileSpacing', 'loose', 'Padding', 'loose');
+    t.OuterPosition = [0.04 0 0.96 1];   % room for the left column's moved y labels
     fields = {'slope', 'regional age slope of E/I (per year)'; 'd', 'regional Cohen''s d (low - high)'};
     for row = 1:2
         allv = R.(fields{row, 1})(:);
@@ -117,21 +119,22 @@ if any(strcmp(arms, ref)) && ~isempty(others)
             y = S.(others{k}).(fields{row, 1})(:);
             hold on
             plot(lim, lim, '--', 'Color', [0.6 0.6 0.6], 'LineWidth', 1);
-            plot(x, y, '.', 'Color', grey, 'MarkerSize', 15);
+            plot(x, y, '.', 'Color', grey, 'MarkerSize', 20);
             hold off
             axis(ax, [lim lim]);
             axis square
             c = corrcoef(x, y);
+            % axes first: setting the axes FontSize afterwards would rescale the labels
+            set(ax, 'TickDir', 'out', 'LineWidth', 1.5, 'FontSize', 16, 'Box', 'off');
             title({fields{row, 2}, sprintf('r = %.3f', c(1, 2))}, ...
-                  'FontWeight', 'normal', 'FontSize', 10, 'Interpreter', 'none');
-            xlabel(labels{strcmp(arms, ref)}, 'Interpreter', 'none', 'FontSize', 9);
+                  'FontWeight', 'normal', 'FontSize', 17, 'Interpreter', 'none');
+            xlabel(labels{strcmp(arms, ref)}, 'Interpreter', 'none', 'FontSize', 15);
             % wrapped at the comma, at a fixed distance left of the axis (headless placement
             % puts it over the tick labels)
             yl = ylabel(strsplit(labels{strcmp(arms, others{k})}, ', '), 'Interpreter', 'none', ...
-                        'FontSize', 9);
+                        'FontSize', 15);
             yl.Units = 'normalized';
-            yl.Position(1) = -0.2;
-            set(ax, 'TickDir', 'out', 'LineWidth', 1.5, 'FontSize', 11, 'Box', 'off');
+            yl.Position(1) = -0.24;
         end
     end
     save_fig(f, fullfile(out_dir, 'regional_agreement'));
@@ -169,9 +172,15 @@ fprintf('wrote %s.{png,svg}\n', base);
 end
 
 
-function left_ylabel(ax, text)
+function left_ylabel(ax, text, font_size, x)
 % y label at a fixed distance left of the axis (headless MATLAB places it over the tick labels)
-yl = ylabel(ax, text, 'FontSize', 15);
+if nargin < 3
+    font_size = 15;
+end
+if nargin < 4
+    x = -0.14;
+end
+yl = ylabel(ax, text, 'FontSize', font_size);
 yl.Units = 'normalized';
-yl.Position(1) = -0.14;
+yl.Position(1) = x;
 end
