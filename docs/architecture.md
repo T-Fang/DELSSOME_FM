@@ -1234,6 +1234,11 @@ Checked on the original's saved results (57 groups × 68 regions; the formula us
 
 So in pFIC the E/I map is essentially a monotone re-expression of the fitted w_EI map. The age and cognition effects on E/I are effects on w_EI.
 
-Figures (`scripts/pnc_ei_figures.py`, in `outputs/fit_protocol_pnc/report/figures/`): E/I vs age, paired high/low box plots, fsaverage5 maps of the regional age slope, Cohen's d and mean E/I, and ours-vs-Euler regional scatter. Our age slopes are slightly shallower than Euler's under the 6-ms pick (map r 0.996) and slightly steeper at the steep end under the analytic pick (0.991). For Cohen's d, the steepest-declining regions also agree (both cunei; postcentral). Euler's two weakest cognition regions are the cunei (d 0.19/0.20, not FDR-significant). The analytic pick reproduces this (0.41/0.45, not significant). The 6-ms pick does not (0.87/0.90): that is most of its lower d-map agreement (0.73 vs 0.88).
+Figures, drawn in MATLAB as the original's (`scripts/pnc_ei_figures.py` exports the report's statistics to `report_data.mat` and runs `scripts/matlab/pnc_ei_plots.m`; output in `outputs/fit_protocol_pnc/report/figures/`):
+- E/I vs age (pFIC figure 4B style) and paired high/low box plots (5C).
+- DK68 maps of the regional age slope, Cohen's d and mean E/I (4C, 5D). They are adapted from lifespan_EI's `vis_DK68_param_with_mask`: inflated fsaverage6, Yeo-7 boundaries, `cool` colour map (flipped for d), black medial wall, silver grey for FDR q >= 0.05.
+- Ours vs Euler regional scatter.
+
+MATLAB draws the maps itself (trisurf) rather than with freeview. freeview needs an X display, and the sandbox cannot open one. Our age slopes are slightly shallower than Euler's under the 6-ms pick (map r 0.996) and slightly steeper at the steep end under the analytic pick (0.991). For Cohen's d, the steepest-declining regions also agree (both cunei; postcentral). Euler's two weakest cognition regions are the cunei (d 0.19/0.20, not FDR-significant). The analytic pick reproduces this (0.41/0.45, not significant). The 6-ms pick does not (0.87/0.90): that is most of its lower d-map agreement (0.73 vs 0.88).
 
 Files: `scripts/{fit_protocol_pnc,submit_fit_protocol_pnc,pnc_ei_report,pnc_ei_figures}.py`, `configs/{fit_protocol_pnc,sim_pnc}.yaml`, `src/delssome_fm/sim/protocol.py` (`fc_range`, `p2_min_std`, `EIRatio`, `analytic_ei`), `src/delssome_fm/sim/integrate.py` (`state_means`); diagnosis scripts in `outputs/fit_protocol_pnc/diagnosis/`.
