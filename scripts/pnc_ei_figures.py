@@ -11,7 +11,7 @@ These maps are drawn by MATLAB itself (trisurf). The freeview versions on the fs
 as the paper maps, come from the report_data.mat this writes:
     bash scripts/matlab/render_freeview_maps.sh <report_data.mat> <out_dir> [map ...]
 
-    delssome_fm_train/bin/python scripts/pnc_ei_figures.py [--tag T] [--arms ours_sim ours_apick orig_trial2]
+    delssome_fm_train/bin/python scripts/pnc_ei_figures.py [--tag T] [--arms ours_sim ours_apick orig_trial3 orig_trial2]
 """
 
 import argparse
@@ -29,10 +29,10 @@ MATLAB = Path("/apps/matlab/R2025b/bin/matlab")
 LABELS = {"ours_sim": "Analytic CMA-ES (ours), 6-ms Euler validation",
           "ours_fp": "Analytic CMA-ES (ours), 6-ms Euler validation, fixed-point E/I",
           "ours_apick": "Analytic CMA-ES (ours), analytic validation",
-          "orig_trial1": "Original DELSSOME (trial1)",
+          "orig_trial1": "Original DELSSOME CMA-ES (trial1)",
           "orig_trial2": "Original Euler CMA-ES (trial2)",
-          "orig_trial3": "Original DELSSOME (trial3)",
-          "orig_trial4": "Original DELSSOME, network validation (trial4)"}
+          "orig_trial3": "Original DELSSOME CMA-ES (trial3)",
+          "orig_trial4": "Original DELSSOME CMA-ES, network validation (trial4)"}
 REFERENCE = "orig_trial2"
 
 
@@ -58,7 +58,7 @@ def export(data, arms: list[str], path: Path) -> None:
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--tag", default="")
-    p.add_argument("--arms", nargs="+", default=["ours_sim", "ours_apick", REFERENCE])
+    p.add_argument("--arms", nargs="+", default=["ours_sim", "ours_apick", "orig_trial3", REFERENCE])
     args = p.parse_args()
     unknown = [a for a in args.arms if a not in LABELS]
     if unknown:

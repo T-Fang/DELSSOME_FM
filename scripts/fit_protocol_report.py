@@ -3,7 +3,8 @@ arms against the paper's Euler and DELSSOME arms, 1 vs 4 surrogates, the analyti
 accuracy on recorded children (the paper's Fig. 2), and run times.
 
     python scripts/fit_protocol_report.py [--allow-missing]
-writes <output_dir>/report/{report.md, test_cost.png, accuracy.png}. Needs scipy and
+writes <output_dir>/report/{report.md, test_cost.png, test_cost_terms.{png,svg}, accuracy.png}
+(test_cost_terms: the four procedures, total and each term, per model). Needs scipy and
 matplotlib (delssome_fm_train).
 """
 
@@ -29,6 +30,10 @@ ORIGINAL_S = {"fic": {"Euler": (89609.0, 856.0, 841.0), "DELSSOME": (55.0, 1124.
               "mfm": {"Euler": (63324.0, 546.0, 588.0), "DELSSOME": (42.0, 791.0, 808.0)},
               "hopf": {"Euler": (390170.0, 3772.0, 238.0), "DELSSOME": (53.0, 3871.0, 245.0)}}
 COLOURS = ("#257de0", "#f47230", "#00b894", "#f2a600")    # dataviz default slots 1-4
+# test_cost_terms.png, in this order (analytic arms: 4 surrogates)
+PROCEDURES = ("Analytic CMA-ES, Euler validation", "Analytic CMA-ES, analytic validation",
+              "DELSSOME CMA-ES", "Euler CMA-ES")
+SHORT = ("analytic,\nEuler\nvalidation", "analytic,\nanalytic\nvalidation", "DELSSOME", "Euler")
 
 
 def load_runs(cfg: ProtocolConfig, model: str, s: int, allow_missing: bool) -> dict:
@@ -82,7 +87,7 @@ def main() -> None:
           "the test step. 'ours' = the pick re-simulated by our simulator (first of two "
           "evaluations); 'recorded' = the original's own test evaluation. p = two-sample t-test "
           "against the Euler arm, under our evaluator and as recorded (the paper's test).", ""]
-    fig_data = {}
+    fig_data, terms_data = {}, {}
     for m in MODELS:
         exp = {arm: np.load(cfg.original_export_dir / f"{m}_{arm}.npz") for arm in ("euler", "delssome")}
         rt = {}
@@ -117,15 +122,19 @@ def main() -> None:
                           f"{describe(t, ours_e, rec_e)} |")
             boxes[f"analytic, {s} surr."] = r["test_euler"].sum(axis=1)
         fig_data[m] = boxes
-        md += ["", "Mean test cost terms (ours; Euler-validated picks for the analytic arms):", "",
+        if runs[4]["n"] and "euler" in rt and "delssome" in rt:
+            terms_data[m] = dict(zip(PROCEDURES, (runs[4]["test_euler"], runs[4]["test_analytic"],
+                                                  rt["delssome"][:, 0], rt["euler"][:, 0])))
+        md += ["", "Mean test cost terms (ours):", "",
                "| arm | " + " | ".join(TERMS) + " |", "|---|---|---|---|"]
         for name, c in (("Euler", rt.get("euler")), ("DELSSOME", rt.get("delssome"))):
             if c is not None:
                 md.append(f"| {name} | " + " | ".join(f"{v:.3f}" for v in c[:, 0].mean(axis=0)) + " |")
         for s in (4, 1):
-            if runs[s]["n"]:
-                md.append(f"| analytic {s} | " + " | ".join(
-                    f"{v:.3f}" for v in runs[s]["test_euler"].mean(axis=0)) + " |")
+            for val in ("euler", "analytic"):
+                if runs[s]["n"]:
+                    md.append(f"| analytic {s}, {val} validation | " + " | ".join(
+                        f"{v:.3f}" for v in runs[s][f"test_{val}"].mean(axis=0)) + " |")
         if ours_e is not None:
             md += ["", f"Noise of one test evaluation (ours, Euler picks evaluated twice): median "
                        f"|difference of totals| {np.median(floor):.3f}."]
@@ -200,7 +209,55 @@ def main() -> None:
                       f"{r_(e.sum(1), rec.sum(1)):.3f} |")
     (out_dir / "report.md").write_text("\n".join(md) + "\n")
     figures(fig_data, acc_fig, out_dir)
+    terms_figure(terms_data, cfg, out_dir)
     print(f"{out_dir / 'report.md'}")
+
+
+def terms_figure(terms_data: dict, cfg: ProtocolConfig, out_dir: Path) -> None:
+    """test_cost_terms.png: the four procedures' test costs (our simulator, 3 simulations at the
+    test step, one value per CMA-ES run), total and each term, one row per model."""
+    if not terms_data:
+        return
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    plt.rcParams.update({"font.size": 9, "axes.spines.top": False, "axes.spines.right": False})
+    ink, grid = "#3d3d3d", "#e5e5e5"
+    columns = ("total", "1 - r (FC pattern)", "d (mean FC difference)", "KS (FCD)")
+    step = {m.name: m.train_dt for m in cfg.models}
+    fig, axes = plt.subplots(len(terms_data), len(columns), figsize=(11.5, 2.7 * len(terms_data) + 0.8),
+                             squeeze=False)
+    rng = np.random.default_rng(0)
+    for row, (m, arms) in enumerate(terms_data.items()):
+        for col, title in enumerate(columns):
+            ax = axes[row][col]
+            for i, (name, c) in enumerate(arms.items()):
+                v = c.sum(axis=1) if col == 0 else c[:, col - 1]
+                ax.boxplot([v], positions=[i], widths=0.55, showfliers=False,
+                           medianprops={"color": ink, "linewidth": 1.5},
+                           boxprops={"color": ink, "linewidth": 1}, whiskerprops={"color": ink},
+                           capprops={"color": ink})
+                ax.scatter(i + rng.uniform(-0.17, 0.17, len(v)), v, s=11, color=COLOURS[i], alpha=0.85,
+                           edgecolor="white", linewidth=0.5, zorder=3)
+            ax.set_xticks(range(len(arms)), SHORT if row == len(terms_data) - 1 else [""] * len(arms),
+                          color=ink, fontsize=7)
+            ax.set_xlim(-0.6, len(arms) - 0.4)
+            ax.yaxis.grid(True, color=grid)
+            ax.set_axisbelow(True)
+            if row == 0:
+                ax.set_title(title, color=ink)
+        axes[row][0].set_ylabel(f"{LABEL[m]}\ntest cost", color=ink)
+    fig.legend([plt.Line2D([], [], linestyle="", marker="o", markersize=6, color=c) for c in COLOURS],
+               PROCEDURES, loc="upper center", bbox_to_anchor=(0.5, 0.948), ncol=len(PROCEDURES),
+               frameon=False, labelcolor=ink)
+    steps = ", ".join(f"{LABEL[m]} {1e3 * step[m]:g} ms" for m in terms_data)
+    fig.suptitle("Test cost of the picked parameters, 50 CMA-ES runs per procedure (our simulator, "
+                 "3 simulations at the test step)\nanalytic CMA-ES: 4 surrogates; Euler validation "
+                 f"step: {steps}", color=ink)
+    fig.tight_layout(rect=(0, 0, 1, 0.945))
+    for ext in ("png", "svg"):
+        fig.savefig(out_dir / f"test_cost_terms.{ext}", dpi=170)
+    plt.close(fig)
 
 
 def figures(fig_data: dict, acc_fig: dict, out_dir: Path) -> None:

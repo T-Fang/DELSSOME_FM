@@ -1052,6 +1052,17 @@ The paper's DELSSOME on FIC: 0.97 / 0.86 / 0.92. FIC's low r is the train STEP, 
 | analytic, 4 surrogates, analytic validation | 0.840 (0.356) | 0.792 (0.385) | 0.492 (0.114) |
 | analytic, 1 surrogate, analytic validation | 0.876 (0.358) | 0.777 (0.352) | 0.524 (0.144) |
 
+The four procedures' test costs, total and each term, are box plots in `outputs/fit_protocol/report/test_cost_terms.{png,svg}` (user request 2026-12-07; one dot per run; analytic arms with 4 surrogates; Euler and DELSSOME re-simulated by our simulator). Mean terms 1 − r / d / KS:
+
+| procedure | FIC | MFM | Hopf |
+|---|---|---|---|
+| analytic, Euler validation | 0.289 / 0.202 / 0.277 | 0.328 / 0.072 / 0.366 | 0.307 / 0.031 / 0.156 |
+| analytic, analytic validation | 0.306 / 0.192 / 0.343 | 0.332 / 0.082 / 0.378 | 0.302 / 0.028 / 0.161 |
+| DELSSOME | 0.314 / 0.236 / 0.303 | 0.323 / 0.087 / 0.360 | 0.309 / 0.038 / 0.193 |
+| Euler | 0.302 / 0.224 / 0.284 | 0.392 / 0.094 / 0.421 | 0.318 / 0.026 / 0.148 |
+
+FIC's analytic-validation losses are in KS (the multistable picks below). DELSSOME's Hopf deficit is in d and KS. Euler's MFM deficit is in 1 − r and KS.
+
 Our re-simulation of the original picks reproduces their recorded test costs (means within 0.013). Noise of one test evaluation (median |difference| of two): 0.05 / 0.03 / 0.04. Children without an analytic answer (simulated instead): FIC 0.04%, MFM 0, Hopf 1.4-1.7% (status `integrator`). No run failed.
 
 - **The analytic arm with the paper's Euler validation is as good as Euler CMA-ES on all three models** (no difference significant; means equal or lower), and as good as or better than DELSSOME (on Hopf DELSSOME is worse than Euler, p 0.017; the analytic arm is not).
@@ -1234,10 +1245,10 @@ Checked on the original's saved results (57 groups × 68 regions; the formula us
 
 So in pFIC the E/I map is essentially a monotone re-expression of the fitted w_EI map. The age and cognition effects on E/I are effects on w_EI.
 
-Figures, drawn in MATLAB as the original's (`scripts/pnc_ei_figures.py` exports the report's statistics to `report_data.mat` and runs `scripts/matlab/pnc_ei_plots.m`; output in `outputs/fit_protocol_pnc/report/figures/`):
+Figures, drawn in MATLAB as the original's (`scripts/pnc_ei_figures.py` exports the report's statistics to `report_data.mat` and runs `scripts/matlab/pnc_ei_plots.m`; output in `outputs/fit_protocol_pnc/report/figures/`). Since 2026-12-07 (user) every figure compares four procedures, as the HCP cost box plots (§7.19): analytic CMA-ES with 6-ms Euler validation, analytic CMA-ES with analytic validation, the original DELSSOME CMA-ES (trial3, Euler validation as in the HCP comparison; trial4 = network validation is left out) and the original Euler CMA-ES (trial2, the reference of the agreement plots). Other arms: `--arms`.
 - E/I vs age (pFIC figure 4B style) and paired high/low box plots (5C).
 - DK68 maps of the regional age slope, Cohen's d and mean E/I (4C, 5D). They are adapted from lifespan_EI's `vis_DK68_param_with_mask`: inflated fsaverage6, Yeo-7 boundaries, `cool` colour map (flipped for d), black medial wall, silver grey for FDR q >= 0.05. Colour scales are shared by the arms, fixed by the user (2026-12-07) for the age slope (-0.08 to -0.03 per year) and Cohen's d (0.54 to 1.08); values outside are drawn in the end colour. That affects 8 regions of the analytic pick's age slopes (down to -0.096), 28 of the 6-ms pick's d (up to 1.33) and 2 of Euler's d. Mean E/I uses the arms' range.
-- Ours vs Euler regional scatter.
+- Each other procedure vs Euler, regional scatter (DELSSOME trial3: age-slope map r 0.979, Cohen's d r 0.901).
 
 The same maps drawn by freeview, as the paper maps (`CBIG_pFIC_draw_surface_maps.m`): `bash scripts/matlab/render_freeview_maps.sh <report_data.mat> <out_dir> [map ...]`, 2.7 min for all nine (output in `outputs/fit_protocol_pnc/report/figures_freeview/`).
 - Surface and layout: fsLR-164k very inflated surface, Yeo-7 boundaries two vertices thick, medial wall and boundaries in the surface colour 5,25,5, the original's camera, lateral views above the colour bar and medial views below.

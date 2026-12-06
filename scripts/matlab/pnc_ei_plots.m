@@ -38,11 +38,13 @@ f = figure('Visible', 'off', 'Position', [100 100 450 * n 470], 'Color', 'w', ..
            'DefaultAxesFontSize', 13, 'DefaultAxesTickDir', 'out', 'DefaultAxesLineWidth', 2);
 t = tiledlayout(f, 1, n, 'TileSpacing', 'loose', 'Padding', 'loose');
 axs = gobjects(n, 1);
+lo_hi = [inf -inf];
 for k = 1:n
     A = S.(arms{k});
     ok = all(isfinite(A.ei_age), 2);
     x = S.age(ok);
     y = mean(A.ei_age(ok, :), 2);
+    lo_hi = [min(lo_hi(1), min(y)), max(lo_hi(2), max(y))];
     axs(k) = nexttile(t);
     hold on
     mdl = fitlm(x, y, 'linear');
@@ -60,6 +62,7 @@ for k = 1:n
     xlabel('group-average age (years)');
 end
 linkaxes(axs, 'y');
+ylim(axs(1), lo_hi + [-0.08 0.08] * diff(lo_hi));
 left_ylabel(axs(1), 'mean cortical E/I ratio');
 save_fig(f, fullfile(out_dir, 'age_scatter'));
 
@@ -119,10 +122,15 @@ if any(strcmp(arms, ref)) && ~isempty(others)
             axis(ax, [lim lim]);
             axis square
             c = corrcoef(x, y);
-            title({fields{row, 2}, sprintf('%s: r = %.3f', labels{strcmp(arms, others{k})}, c(1, 2))}, ...
+            title({fields{row, 2}, sprintf('r = %.3f', c(1, 2))}, ...
                   'FontWeight', 'normal', 'FontSize', 10, 'Interpreter', 'none');
-            xlabel(labels{strcmp(arms, ref)}, 'Interpreter', 'none');
-            ylabel('ours');
+            xlabel(labels{strcmp(arms, ref)}, 'Interpreter', 'none', 'FontSize', 9);
+            % wrapped at the comma, at a fixed distance left of the axis (headless placement
+            % puts it over the tick labels)
+            yl = ylabel(strsplit(labels{strcmp(arms, others{k})}, ', '), 'Interpreter', 'none', ...
+                        'FontSize', 9);
+            yl.Units = 'normalized';
+            yl.Position(1) = -0.2;
             set(ax, 'TickDir', 'out', 'LineWidth', 1.5, 'FontSize', 11, 'Box', 'off');
         end
     end
