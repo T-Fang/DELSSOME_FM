@@ -32,11 +32,14 @@ max_redraws: 1000
 # train_*). burn-in frames = (5000 warm-up steps x dt + t_pre) / TR, rounded:
 # MFM/FIC (30 s + 144 s) / 0.72 = 242 at 6 ms, (2.5 s + 144 s) / 0.72 = 204 at 0.5 ms;
 # Hopf (5 s + 72 s) / 0.72 = 107 at 1 ms. FIC's w_EI range is [0, 5] for any FC (wEI_a..d of
-# the .ini). The linearised network uses the test step (its cost does not depend on it).
+# the .ini; p2_fc_range [] = the fixed range). The linearised network uses the test step
+# (its cost does not depend on it).
 models:
   - name: mfm
     ranges: [[0.0, 1.0], [0.0, 0.5], [1.0, 10.0], [0.0005, 0.01]]
     p2_correlation: false
+    p2_min_std: 0.0
+    p2_fc_range: []
     train_dt: 0.006
     train_burn_in_frames: 242
     test_dt: 0.0005
@@ -46,6 +49,8 @@ models:
   - name: fic
     ranges: [[1.0, 10.0], [0.0, 5.0], [0.0, 3.0], [0.0005, 0.01]]
     p2_correlation: true
+    p2_min_std: 0.0
+    p2_fc_range: []
     train_dt: 0.006
     train_burn_in_frames: 242
     test_dt: 0.0005
@@ -55,6 +60,8 @@ models:
   - name: hopf
     ranges: [[-1.0, 0.0], [0.0, 12.56], [0.0, 3.0], [0.0005, 0.01]]
     p2_correlation: false
+    p2_min_std: 0.0
+    p2_fc_range: []
     train_dt: 0.001
     train_burn_in_frames: 107
     test_dt: 0.001

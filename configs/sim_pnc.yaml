@@ -1,0 +1,13 @@
+# Simulation and summary settings for the PNC fits (sim/protocol.py PNC; scripts/fit_protocol_pnc.py),
+# from tzeng DELSSOME_plus/scripts/config/PNC_CMAES_main_pFIC.ini: TR 3 s, 6.2 min recorded
+# (124 frames), FCD window 20 frames (60 s; 105 windows, 5,460 pairs = the empirical FCD_CDF
+# totals). Every field is required; the protocol sets dt and burn-in per evaluator.
+
+dt: 0.0005                 # s (the protocol overrides it per evaluator)
+tr: 3.0                    # s
+n_frames: 124              # 372 s recorded
+burn_in_frames: 25         # (the protocol overrides it per evaluator)
+divergence_bound: 1.0e+6   # any |state| above this, or a NaN, marks the run diverged
+
+fcd_window: 20             # 60 s at TR 3 s, stride 1 -> 105 windows
+fcd_bins: 10000            # equal bins on [-1, 1], as the empirical FCD CDFs

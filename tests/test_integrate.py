@@ -85,6 +85,28 @@ def test_noise_free_decay_is_exact_euler():
     np.testing.assert_allclose(np.asarray(out.observed)[:, 0], expected, rtol=2e-4)
 
 
+def test_state_means_are_exact_step_averages_and_leave_the_run_unchanged():
+    """Noise-free OU: x_k = a^k x0, a = 1 - theta dt; frame f averages steps f S + 1 .. (f+1) S.
+    Burn-in frames are included; the recorded signal equals the plain run's."""
+    theta, burn_in, n_frames = 2.0, 1, 2
+    card, cfg = compile_card(_ou_card()), _cfg(n_frames, burn_in=burn_in)
+    args = (jax.random.key(3), jnp.ones((2, 1)), jnp.array([[theta, 0.0]] * 2), jnp.zeros((0,)),
+            jnp.zeros((2, 2)))
+    out = make_simulate(card, cfg, state_means=True)(*args)
+    a = 1 - theta * DT
+    f = np.arange(burn_in + n_frames)
+    expected = a ** (f * STEPS) * a * (1 - a ** STEPS) / (1 - a) / STEPS
+    assert out.state_mean.shape == (burn_in + n_frames, 2, 1)
+    np.testing.assert_allclose(np.asarray(out.state_mean)[:, 0, 0], expected, rtol=2e-4)
+    plain = make_simulate(card, cfg)(*args)
+    assert plain.state_mean is None
+    np.testing.assert_array_equal(np.asarray(out.observed), np.asarray(plain.observed))
+    noisy = (jax.random.key(4), jnp.zeros((3, 1)), jnp.array([[1.0, 0.5]] * 3), jnp.zeros((0,)),
+             jnp.zeros((3, 3)))
+    np.testing.assert_array_equal(np.asarray(make_simulate(card, cfg, state_means=True)(*noisy).observed),
+                                  np.asarray(make_simulate(card, cfg)(*noisy).observed))
+
+
 def test_same_key_same_run_different_key_different_run():
     sim = make_simulate(compile_card(_ou_card()), _cfg(5, burn_in=0))
     args = (jnp.zeros((4, 1)), jnp.array([[1.0, 0.5]] * 4), jnp.zeros((0,)), jnp.zeros((4, 4)))

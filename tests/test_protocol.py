@@ -5,6 +5,7 @@ Euler and DELSSOME arms (scripts/export_original_cmaes.py), `update` must reprod
 saved final state. The others check the sampler's rules on a synthetic design.
 """
 
+import dataclasses
 from pathlib import Path
 
 import numpy as np
@@ -17,11 +18,13 @@ N = 68
 RNG = np.random.default_rng(5)
 DESIGN = np.stack([np.ones(N), RNG.uniform(1.0, 1.6, N), RNG.normal(0, 2, N)], axis=1)
 FIC = ProtocolModel(name="fic", ranges=((1.0, 10.0), (0.0, 5.0), (0.0, 3.0), (0.0005, 0.01)),
-                    p2_correlation=True, train_dt=0.006, train_burn_in_frames=242,
+                    p2_correlation=True, p2_min_std=0.0, p2_fc_range=(), train_dt=0.006,
+                    train_burn_in_frames=242,
                     test_dt=0.0005, test_burn_in_frames=204, analytic_dt=0.0005,
                     initial_state=(0.0, 0.1433408985))
 MFM = ProtocolModel(name="mfm", ranges=((0.0, 1.0), (0.0, 0.5), (1.0, 10.0), (0.0005, 0.01)),
-                    p2_correlation=False, train_dt=0.006, train_burn_in_frames=242,
+                    p2_correlation=False, p2_min_std=0.0, p2_fc_range=(), train_dt=0.006,
+                    train_burn_in_frames=242,
                     test_dt=0.0005, test_burn_in_frames=204, analytic_dt=0.0005,
                     initial_state=(0.001,))
 CONFIG = Path(__file__).resolve().parents[1] / "configs" / "fit_protocol.yaml"
@@ -148,3 +151,39 @@ def test_redraw_gives_up_past_max_redraws_or_when_sampling_fails():
     assert P.redraw_unanswered(coefs, r, lambda n: None, always_unanswered, 10) is None
     done = P.redraw_unanswered(coefs, _generation([True] * 3), lambda n: None, always_unanswered, 0)
     assert done is not None and int(done[1]["n_redrawn"]) == 0
+
+
+def test_p2_min_std_rejects_children_with_too_uniform_w_ei():
+    """The PNC .ini's wEI_std_threshold: w_EI SD (ddof 1, torch.std) below it is redrawn."""
+    n = N
+    pinv_ok = np.concatenate([np.full(n, 5.0), np.linspace(3.0, 1.0, n), [1.0], np.full(n, 0.005)])
+    flat = pinv_ok.copy()
+    flat[n:2 * n] = 2.0 + 0.01 * np.sin(np.arange(n))
+    vecs = np.stack([pinv_ok, flat])
+    design = np.stack([np.ones(n), -np.linspace(0, 1, n) * 0, np.linspace(0, 1, n)], axis=1)
+    off = P.valid_children(vecs, dataclasses.replace(FIC, p2_correlation=False), design)
+    on = P.valid_children(vecs, dataclasses.replace(FIC, p2_correlation=False, p2_min_std=0.3),
+                          design)
+    assert off.tolist() == [True, True]
+    assert np.std(vecs[0, n:2 * n], ddof=1) >= 0.3 > np.std(vecs[1, n:2 * n], ddof=1)
+    assert on.tolist() == [True, False]
+    with pytest.raises(ValueError, match="p2_min_std"):
+        P.valid_children(vecs, dataclasses.replace(FIC, p2_min_std=-1.0), design)
+
+
+def test_fc_range_follows_the_original_get_wei_range():
+    """[clip(c F + d, 0, 3.5), clip(a F + b, 3.2, 5)], F = mean of the whole FC matrix."""
+    fc = np.full((N, N), 0.3)
+    np.fill_diagonal(fc, 1.0)
+    F = fc.mean()
+    m = P.fc_range(dataclasses.replace(FIC, p2_fc_range=(11.0, 0.0, 22.0, -6.0)), fc)
+    assert m.ranges[1] == pytest.approx((22 * F - 6, 11 * F))
+    assert m.ranges[0] == FIC.ranges[0] and m.ranges[2:] == FIC.ranges[2:]
+    low_fc = np.full((N, N), 0.1)
+    assert P.fc_range(dataclasses.replace(FIC, p2_fc_range=(11.0, 0.0, 22.0, -6.0)),
+                      low_fc).ranges[1] == pytest.approx((0.0, 3.2))
+    assert P.fc_range(dataclasses.replace(FIC, p2_fc_range=(0.0, 5.0, 0.0, 0.0)),
+                      fc).ranges[1] == pytest.approx((0.0, 5.0))    # the HCP-YA .ini: [0, 5]
+    assert P.fc_range(FIC, fc) is FIC
+    with pytest.raises(ValueError, match="p2_fc_range"):
+        P.fc_range(dataclasses.replace(FIC, p2_fc_range=(1.0, 2.0)), fc)

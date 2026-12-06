@@ -300,6 +300,12 @@ class ProtocolModel:
     ranges: tuple[tuple[float, float], ...]   # 4 rows [low, high] (inclusive): p1, p2, G, sigma
     p2_correlation: bool                  # FIC: reject children whose p2 (w_EI) correlates
                                           # positively with myelin or negatively with the gradient
+    p2_min_std: float                     # reject children whose p2 has SD (ddof 1) below this;
+                                          # 0: off (the .ini's wEI_std_threshold; PNC 0.3)
+    p2_fc_range: tuple[float, ...]        # (): p2 range = ranges[1]; (a, b, c, d): p2 in
+                                          # [clip(c F + d, 0, 3.5), clip(a F + b, 3.2, 5)], F the
+                                          # mean of the training FC matrix (the original's
+                                          # get_wei_range; PNC (11, 0, 22, -6))
     train_dt: float                       # s, Euler step of the CMA-ES and validation simulations
     train_burn_in_frames: int             # 5000 warm-up steps + t_pre, at train_dt, in frames
     test_dt: float                        # s, Euler step of the test simulations

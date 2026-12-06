@@ -27,7 +27,8 @@ set when any state or recorded value is non-finite or exceeds `divergence_bound`
 value at a frame boundary. After that the run's values are meaningless and must be ignored.
 
 `make_simulate` returns the function for one parameter set; `make_batch_simulate` vmaps and
-jits it. Each distinct card compiles separately, so run all parameter sets of one card in a
+jits it. With state_means=True the output also carries each frame's mean state over its steps
+(the original pFIC's E/I ratio averages S_E and S_I over every step: sim/protocol.ei_ratio). Each distinct card compiles separately, so run all parameter sets of one card in a
 few large, fixed-size batches (brief §7.4). This module does not compute statistics.
 """
 
@@ -48,12 +49,15 @@ Array = Any
 
 class SimOutput(NamedTuple):
     """
-    observed: (T, N)  recorded signal (BOLD or the downsampled observable), T = n_frames
-    diverged: ()      bool; when True, `observed` must not be used
+    observed:   (T, N)  recorded signal (BOLD or the downsampled observable), T = n_frames
+    diverged:   ()      bool; when True, `observed` must not be used
+    state_mean: (burn_in_frames + T, N, V) each frame's state averaged over its steps (the
+                state after each step), burn-in frames included; None unless state_means=True
     """
 
     observed: Array
     diverged: Array
+    state_mean: Array | None = None
 
 
 def steps_per_frame(cfg: SimConfig) -> int:
@@ -63,9 +67,9 @@ def steps_per_frame(cfg: SimConfig) -> int:
     return n
 
 
-def make_simulate(model: CompiledModel, cfg: SimConfig,
-                  dtype: Any = jnp.float32) -> Callable[..., SimOutput]:
-    """simulate(key, x0, theta, psi, sc) for one parameter set.
+def make_simulate(model: CompiledModel, cfg: SimConfig, dtype: Any = jnp.float32,
+                  state_means: bool = False) -> Callable[..., SimOutput]:
+    """simulate(key, x0, theta, psi, sc) for one parameter set (state_means: SimOutput).
 
     key:   PRNG key; the run is a deterministic function of it
     x0:    (N, V) initial state
@@ -89,28 +93,36 @@ def make_simulate(model: CompiledModel, cfg: SimConfig,
         x0, theta, psi, sc = (jnp.asarray(a, dtype) for a in (x0, theta, psi, sc))
 
         def step(carry, _):
-            x, cx, h, ch, k = carry
+            x, cx, h, ch, k, s, cs = carry
             k, sub = jax.random.split(k)
             nu = jax.random.normal(sub, x.shape, dtype) * noise_scale
             if hemo:
                 h, ch = kahan_add(h, ch, dt * bw_derivative(h, observe(x)))
             x, cx = kahan_add(x, cx, dt * rhs(x, nu, theta, psi, sc))
-            return (x, cx, h, ch, k), None
+            if state_means:
+                s, cs = kahan_add(s, cs, x)
+            return (x, cx, h, ch, k, s, cs), None
 
         def frame(carry, _):
             state, diverged = carry
-            state, _ = jax.lax.scan(step, state, None, length=n_steps)
+            zero = jnp.zeros_like(state[0])
+            state, _ = jax.lax.scan(step, (*state[:5], zero, zero), None, length=n_steps)
             x, h = state[0], state[2]
             y = bw_signal(h) if hemo else observe(x)
             bad = (~jnp.all(jnp.isfinite(x)) | ~jnp.all(jnp.isfinite(y))
                    | jnp.any(jnp.abs(x) > bound) | jnp.any(jnp.abs(y) > bound))
-            return (state, diverged | bad), y
+            out = (y, state[5] / n_steps) if state_means else y
+            return (state[:5], diverged | bad), out
 
         h0 = bw_initial(N, dtype)
         init = ((x0, jnp.zeros_like(x0), h0, jnp.zeros_like(h0), key), jnp.asarray(False))
-        (_, diverged), frames = jax.lax.scan(frame, init, None,
-                                              length=cfg.burn_in_frames + cfg.n_frames)
-        return SimOutput(observed=frames[cfg.burn_in_frames:], diverged=diverged)
+        (_, diverged), out = jax.lax.scan(frame, init, None,
+                                           length=cfg.burn_in_frames + cfg.n_frames)
+        if state_means:
+            frames, means = out
+            return SimOutput(observed=frames[cfg.burn_in_frames:], diverged=diverged,
+                             state_mean=means)
+        return SimOutput(observed=out[cfg.burn_in_frames:], diverged=diverged)
 
     return simulate
 
@@ -122,10 +134,10 @@ def kahan_add(total: Array, compensation: Array, increment: Array) -> tuple[Arra
     return t, (t - total) - y
 
 
-def make_batch_simulate(model: CompiledModel, cfg: SimConfig,
-                        dtype: Any = jnp.float32) -> Callable[..., SimOutput]:
+def make_batch_simulate(model: CompiledModel, cfg: SimConfig, dtype: Any = jnp.float32,
+                        state_means: bool = False) -> Callable[..., SimOutput]:
     """jit(vmap(simulate)): every argument gains a leading batch axis B."""
-    return jax.jit(jax.vmap(make_simulate(model, cfg, dtype)))
+    return jax.jit(jax.vmap(make_simulate(model, cfg, dtype, state_means)))
 
 
 def rescale_sc(sc: Array, maximum: float = 0.02) -> Array:

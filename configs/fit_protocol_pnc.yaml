@@ -1,0 +1,46 @@
+# FIC fits of the PNC age and cognition groups under the original pFIC protocol, with the
+# training cost from the linearised network (redraw route, 4 surrogates; requested 2026-12-07:
+# can the analytic CMA-ES replicate the original's PNC age and cognition effects?).
+# Every field is required. Use with configs/sim_pnc.yaml (scripts/fit_protocol_pnc.py).
+#
+# The original (tzeng DELSSOME_plus/sh_DELSSOME_plus/job_wrapper_CMAES_pFIC_PNC_{age,cog}.sh,
+# CBIG_CMAES_main_pFIC.py --mode train_val_EI, config/PNC_CMAES_main_pFIC.ini): per group
+# (input/PNC/age_group/1..29, overall_acc_group/{high,low}/1..14), 5 CMA-ES runs of 50
+# generations x 100 children on the training data; each generation's best child validated
+# (Euler at 6 ms, 3 simulations) on the validation data; the best validated child of all
+# 5 x 50 -> E/I ratio (3 simulations at 0.5 ms on SC_EI = the validation SC). No test group.
+# The original's latest arm (trial4) validated by its network (--val_by_dl); its Euler arm
+# (trial2) and ours validate by Euler.
+
+original_input_dir: /mnt/nas/CSC21/Yeolab/Users/tzeng/Python/DELSSOME_plus/input/PNC
+original_export_dir: /home/ftian/storage/projects/DELSSOME-FM/outputs/fit_protocol/original   # unused here
+output_dir: /home/ftian/storage/projects/DELSSOME-FM/outputs/fit_protocol_pnc
+
+seed: 20261207
+n_seeds: 5                  # CMA-ES runs per group (the original's n_seed)
+epochs: 50
+population: 100
+parents: 10
+sigma0: 0.2
+max_draws: 2000000          # 20000 x population, as the original
+max_attempts: 10            # the original's 'trials'
+n_dup: 3
+batch_size: 30
+no_answer: redraw
+max_redraws: 1000
+
+# burn-in frames = (5000 warm-up steps x dt + t_pre 72 s) / TR 3 s: (30 + 72) / 3 = 34 at
+# 6 ms, (2.5 + 72) / 3 = 24.8 -> 25 at 0.5 ms. w_EI range from the training FC
+# (wEI_a..d = 11, 0, 22, -6), w_EI SD >= 0.3 (wEI_std_threshold), sigma_scale 1.
+models:
+  - name: fic
+    ranges: [[1.0, 10.0], [0.0, 5.0], [0.0, 3.0], [0.0005, 0.01]]
+    p2_correlation: true
+    p2_min_std: 0.3
+    p2_fc_range: [11.0, 0.0, 22.0, -6.0]
+    train_dt: 0.006
+    train_burn_in_frames: 34
+    test_dt: 0.0005
+    test_burn_in_frames: 25
+    analytic_dt: 0.0005
+    initial_state: [0.0, 0.1433408985]

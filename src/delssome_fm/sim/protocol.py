@@ -39,10 +39,17 @@ architecture.md §7.20); a child the batch defers goes through sim/linear.py alo
 A training child with no analytic answer at all is simulated (config no_answer: simulate)
 or replaced by new children of the same distribution until every child of the generation
 has one (no_answer: redraw; redraw_unanswered).
+
+PNC (the original's pFIC replication: CBIG_CMAES_main_pFIC.py --mode train_val_EI with
+config/PNC_CMAES_main_pFIC.ini; scripts/fit_protocol_pnc.py): per group, 5 runs of 50
+generations, each generation's best child validated (no test group), the best of all
+validated children -> `ei_ratio`. FIC's w_EI range depends on the group's training FC
+(`fc_range`) and children whose w_EI SD is below p2_min_std are redrawn.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -77,11 +84,12 @@ BATCH = {"cpu": (4, 1), "gpu": (100, 32)}
 
 # ---------------------------------------------------------------- inputs and parameterisation
 
-def load_inputs(cfg: ProtocolConfig, mode: str) -> TestInputs:
-    """The original's group inputs of one mode: SC rescaled to max 0.02, FC, FCD CDF."""
+def load_inputs(cfg: ProtocolConfig, mode: str, input_dir: Path | None = None) -> TestInputs:
+    """The original's group inputs of one mode: SC rescaled to max 0.02, FC, FCD CDF; from
+    input_dir (a PNC group) or cfg.original_input_dir."""
     if mode not in MODES:
         raise ValueError(f"mode {mode!r}: expected one of {MODES}")
-    d = cfg.original_input_dir
+    d = cfg.original_input_dir if input_dir is None else input_dir
     fcd = scipy.io.loadmat(d / f"FCD_CDF_{mode}.mat")["FCD_CDF"].reshape(-1)
     if fcd.shape != (FCD_BINS,):
         raise ValueError(f"FCD_CDF_{mode}.mat: expected ({FCD_BINS},), found {fcd.shape}")
@@ -90,10 +98,10 @@ def load_inputs(cfg: ProtocolConfig, mode: str) -> TestInputs:
                       fc=read_csv_array(d / f"FC_{mode}.csv", (N_REGIONS, N_REGIONS)), fcd_cdf=fcd)
 
 
-def design_matrix(cfg: ProtocolConfig) -> np.ndarray:
+def design_matrix(cfg: ProtocolConfig, input_dir: Path | None = None) -> np.ndarray:
     """(N, 3) columns 1, myelin, FC gradient (the original's concat_mat)."""
-    cols = [np.loadtxt(cfg.original_input_dir / f, delimiter=",") for f in
-            ("myelin.csv", "rsfc_gradient.csv")]
+    d = cfg.original_input_dir if input_dir is None else input_dir
+    cols = [np.loadtxt(d / f, delimiter=",") for f in ("myelin.csv", "rsfc_gradient.csv")]
     for c in cols:
         if c.shape != (N_REGIONS,):
             raise ValueError(f"a covariate has shape {c.shape}, expected ({N_REGIONS},)")
@@ -128,14 +136,34 @@ def _corr(x: np.ndarray, y: np.ndarray) -> np.ndarray:
 
 
 def valid_children(vectors: np.ndarray, model: ProtocolModel, design: np.ndarray) -> np.ndarray:
-    """(K, 3N+1) -> (K,) bool: inside the ranges (and FIC's w_EI correlation signs)."""
+    """(K, 3N+1) -> (K,) bool: inside the ranges (and FIC's w_EI correlation signs, and its
+    SD (ddof 1, as torch.std) >= p2_min_std when that is > 0)."""
     n = design.shape[0]
     low, high = _bounds(model, n)
     ok = ((vectors >= low) & (vectors <= high)).all(axis=1)
+    p2 = vectors[:, n:2 * n]
     if model.p2_correlation:
-        p2 = vectors[:, n:2 * n]
         ok &= ~(_corr(p2, design[:, 1]) > 0) & ~(_corr(p2, design[:, 2]) < 0)
+    if model.p2_min_std < 0:
+        raise ValueError(f"{model.name}: p2_min_std must be >= 0, found {model.p2_min_std}")
+    if model.p2_min_std > 0:
+        ok &= ~(p2.std(axis=1, ddof=1) < model.p2_min_std)
     return ok
+
+
+def fc_range(model: ProtocolModel, fc: np.ndarray) -> ProtocolModel:
+    """The model with p2's range set from the training FC (N, N) by p2_fc_range (a, b, c, d):
+    [clip(c F + d, 0, 3.5), clip(a F + b, 3.2, 5)], F = mean of the whole matrix (diagonal
+    included), as the original's get_wei_range; the model unchanged if p2_fc_range is ()."""
+    if not model.p2_fc_range:
+        return model
+    if len(model.p2_fc_range) != 4:
+        raise ValueError(f"{model.name}: p2_fc_range needs (a, b, c, d), found {model.p2_fc_range}")
+    a, b, c, d = model.p2_fc_range
+    f = float(np.mean(fc))
+    low, high = min(max(c * f + d, 0.0), 3.5), min(max(a * f + b, 3.2), 5.0)
+    ranges = (model.ranges[0], (low, high), *model.ranges[2:])
+    return dataclasses.replace(model, ranges=ranges)
 
 
 # ---------------------------------------------------------------- the original's CMA-ES
@@ -516,8 +544,10 @@ def redraw_unanswered(coefs: np.ndarray, r: dict, draw, evaluate, max_redraws: i
 
 
 def fit(cfg: ProtocolConfig, model: ProtocolModel, ev: Evaluators, design: np.ndarray,
-        inputs: dict[str, TestInputs], seed_index: int, log=print) -> dict[str, np.ndarray]:
-    """One CMA-ES run on the train group, its validation and test (module docstring)."""
+        inputs: dict[str, TestInputs], seed_index: int, log=print, test: bool = True
+        ) -> dict[str, np.ndarray]:
+    """One CMA-ES run on the train group, its validation and (test=True) test (module
+    docstring). With test=False (PNC: no test group) the validation costs only."""
     E, L = cfg.epochs, cfg.population
     if cfg.no_answer not in ("simulate", "redraw"):
         raise ValueError(f"no_answer must be 'simulate' or 'redraw', found {cfg.no_answer!r}")
@@ -581,7 +611,7 @@ def fit(cfg: ProtocolConfig, model: ProtocolModel, ev: Evaluators, design: np.nd
         log(f"  run failed at generation {failed_at}")
         return out
     return {**out, **validate_and_test(cfg, ev, design, inputs, rec["coefs"], rec["cost"], mi,
-                                       seed_index, root, log)}
+                                       seed_index, root, log, test)}
 
 
 def best_per_epoch(coefs: np.ndarray, cost: np.ndarray) -> np.ndarray:
@@ -594,9 +624,11 @@ def best_per_epoch(coefs: np.ndarray, cost: np.ndarray) -> np.ndarray:
 
 def validate_and_test(cfg: ProtocolConfig, ev: Evaluators, design: np.ndarray,
                       inputs: dict[str, TestInputs], coefs: np.ndarray, cost: np.ndarray,
-                      mi: int, seed_index: int, root: jax.Array, log=print) -> dict:
+                      mi: int, seed_index: int, root: jax.Array, log=print, test: bool = True
+                      ) -> dict:
     """Validation of each generation's best child, by Euler (the paper's protocol) and by the
-    analytic cost (as the paper's Fig. S3 validates by DELSSOME); test of each pick by Euler."""
+    analytic cost (as the paper's Fig. S3 validates by DELSSOME); test of each pick by Euler
+    (test=False: no picks, no test)."""
     cand = best_per_epoch(coefs, cost)
     vec = expand(cand, design)
     t0 = time.perf_counter()
@@ -607,6 +639,10 @@ def validate_and_test(cfg: ProtocolConfig, ev: Evaluators, design: np.ndarray,
                         [cfg.seed, mi, seed_index, STAGE["validation"]],
                         jax.random.fold_in(jax.random.fold_in(root, STAGE["validation"]), 1))
     t2 = time.perf_counter()
+    val = {"val_coefs": cand, "val_euler": val_euler, "val_analytic": va["cost"],
+           "val_analytic_source": va["source"], "val_euler_s": t1 - t0, "val_analytic_s": t2 - t1}
+    if not test:
+        return val
     picks = {}
     for name, c in (("euler", val_euler), ("analytic", va["cost"])):
         ok = np.isfinite(c.sum(axis=1))
@@ -624,11 +660,66 @@ def validate_and_test(cfg: ProtocolConfig, ev: Evaluators, design: np.ndarray,
     t3 = time.perf_counter()
     log(f"  validation picks: euler epoch {picks['euler']} test {tests['euler'].sum():.3f}; "
         f"analytic epoch {picks['analytic']} test {tests['analytic'].sum():.3f}")
-    return {"val_coefs": cand, "val_euler": val_euler, "val_analytic": va["cost"],
-            "val_analytic_source": va["source"], "pick_euler": picks["euler"],
-            "pick_analytic": picks["analytic"], "test_euler": tests["euler"],
-            "test_analytic": tests["analytic"], "val_euler_s": t1 - t0,
-            "val_analytic_s": t2 - t1, "test_s": t3 - t2}
+    return {**val, "pick_euler": picks["euler"], "pick_analytic": picks["analytic"],
+            "test_euler": tests["euler"], "test_analytic": tests["analytic"], "test_s": t3 - t2}
+
+
+# ---------------------------------------------------------------- E/I ratio (PNC)
+
+class EIRatio:
+    """FIC's E/I ratio as the original computes it (CBIG_pFIC_get_EI.get_EI_ratio): n_dup
+    simulations of one parameter set at test_dt on the E/I group's SC; in each, S_E and S_I
+    averaged over every step of the main loop (the original's t_pre burn-in plus the recorded
+    period, after its 5000-step warm-up: here every frame from round(5000 dt / TR) on), and
+    their ratio per region; the ratios averaged over the simulations that did not diverge.
+    Simulation j draws its noise from fold_in(key, j)."""
+
+    WARM_UP_STEPS = 5000
+
+    def __init__(self, model: ProtocolModel, base: SimConfig, n_dup: int):
+        if model.name != "fic":
+            raise ValueError(f"the E/I ratio is FIC's (S_E / S_I), not {model.name}'s")
+        self.model, self.n_dup = model, n_dup
+        self.cfg = _sim_config(base, model.test_dt, model.test_burn_in_frames)
+        self.simulate = make_batch_simulate(compile_card(load_reference("fic")), self.cfg,
+                                            state_means=True)
+        self.x0 = start_state(model)
+        self.warm = round(self.WARM_UP_STEPS * self.cfg.dt / self.cfg.tr)
+        if self.warm >= self.cfg.burn_in_frames + self.cfg.n_frames:
+            raise ValueError(f"warm-up of {self.warm} frames leaves no frame to average")
+
+    def __call__(self, vector: np.ndarray, sc: np.ndarray, key: jax.Array) -> dict[str, np.ndarray]:
+        """vector (3N+1,), sc (N, N) rescaled -> ei, s_e, s_i (N,) (NaN if every simulation
+        diverged), ei_each (n_dup, N), n_valid."""
+        ti = _theta("fic", vector, sc)
+        if ti is None:
+            raise ValueError("FIC's w_IE solve failed on the E/I group's SC for the chosen set")
+        D = self.n_dup
+        keys = jnp.stack([jax.random.fold_in(key, j) for j in range(D)])
+        out = self.simulate(keys, jnp.asarray(np.tile(self.x0, (D, 1, 1))),
+                            jnp.asarray(np.tile(ti[0], (D, 1, 1))), jnp.asarray(np.tile(ti[1], (D, 1))),
+                            jnp.asarray(np.tile(sc, (D, 1, 1))))
+        means = np.asarray(out.state_mean, np.float64)[:, self.warm:]      # (D, F, N, V)
+        ok = ~np.asarray(out.diverged)
+        s_e, s_i = means[..., 0].mean(axis=1), means[..., 1].mean(axis=1)  # (D, N)
+        ratio = s_e / s_i
+        nan = np.full(sc.shape[0], np.nan)
+        return {"ei": ratio[ok].mean(axis=0) if ok.any() else nan,
+                "s_e": s_e[ok].mean(axis=0) if ok.any() else nan,
+                "s_i": s_i[ok].mean(axis=0) if ok.any() else nan,
+                "ei_each": ratio, "n_valid": np.array(int(ok.sum()))}
+
+
+def analytic_ei(ac: AnalyticCost, vector: np.ndarray, sc: np.ndarray) -> tuple[str, np.ndarray]:
+    """(status, S_E* / S_I* (N,) at the linearised network's fixed point; NaN unless stable)."""
+    ti = _theta(ac.model.name, vector, sc)
+    if ti is None:
+        return "fic_unsolved", np.full(sc.shape[0], np.nan)
+    with jax.default_device(ac.host):
+        lin = ac.linear.linearise(ac.x0, ti[0], ti[1], sc, ac.cfg.dt)
+    if lin.status != "stable":
+        return lin.status, np.full(sc.shape[0], np.nan)
+    return "stable", lin.rest[:, 0] / lin.rest[:, 1]
 
 
 def retest(cfg: ProtocolConfig, model: ProtocolModel, test: EulerCost, design: np.ndarray,

@@ -78,7 +78,8 @@ CONFIG_CLASSES = {"data": DataConfig, "sim": SimConfig, "cluster": ClusterConfig
                   "stage1_d10": Stage1Config, "stage1_sinh_smoke": Stage1Config, "stage1_sinh": Stage1Config, "fc_autoencoder": FCAutoencoderConfig,
                   "reference_eval": ReferenceEvalConfig,
                   "reference_eval_sinh": ReferenceEvalConfig, "cmaes_pilot": CmaesConfig,
-                  "cmaes": CmaesConfig, "fit_protocol": ProtocolConfig}
+                  "cmaes": CmaesConfig, "fit_protocol": ProtocolConfig,
+                  "fit_protocol_pnc": ProtocolConfig, "sim_pnc": SimConfig}
 
 
 @pytest.mark.parametrize("name,cls", sorted(CONFIG_CLASSES.items()))
