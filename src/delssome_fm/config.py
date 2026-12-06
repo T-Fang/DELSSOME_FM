@@ -329,6 +329,12 @@ class ProtocolConfig:
     max_attempts: int             # restarts with a new seed when the first generation fails
     n_dup: int                    # simulations per Euler cost (3: FC averaged, FCD summed)
     batch_size: int               # simulations per jit call
+    no_answer: str                # a training child without an analytic answer: "simulate"
+                                  # (Euler at train_dt, the working policy) or "redraw"
+                                  # (replaced by new children of the same generation's
+                                  # distribution until every child has one; 2026-12-07)
+    max_redraws: int              # redraw: replacement children per generation before the run
+                                  # fails (recorded as failed at that generation)
     models: tuple[ProtocolModel, ...]
 
 

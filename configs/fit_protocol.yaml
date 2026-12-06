@@ -23,6 +23,10 @@ max_draws: 2000000          # 20000 x population, as the original
 max_attempts: 10            # the original's 'trials'
 n_dup: 3
 batch_size: 30
+# a training child without an analytic answer: simulate (Euler at train_dt) or redraw
+# (replace it by new children of the same distribution until all 100 have one)
+no_answer: simulate
+max_redraws: 1000
 
 # ranges: [low, high] of p1, p2, G, sigma in the original's parameter vector (search_range in
 # train_*). burn-in frames = (5000 warm-up steps x dt + t_pre) / TR, rounded:

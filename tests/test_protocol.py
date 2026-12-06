@@ -103,3 +103,48 @@ def test_update_replays_every_recorded_run(model, arm):
             assert np.max(np.abs(a - b)) <= 1e-8 * np.max(np.abs(b)), (model, arm, s, k)
     children = P.expand(d["train_coefs"].reshape(-1, 10), design)
     assert P.valid_children(children, m, design).all()
+
+
+def _generation(answered, bad="integrator"):
+    """An analytic_costs result (simulate=False) whose children are answered or not."""
+    ok = np.asarray(answered)
+    return {"cost": np.where(ok[:, None], 1.0, np.nan) * np.ones((len(ok), 3)),
+            "status": np.array([P.STATUSES.index("stable" if o else bad) for o in ok], np.int8),
+            "source": np.array([P.SOURCES.index("analytic" if o else "invalid") for o in ok],
+                               np.int8),
+            "analytic_s": 1.0, "simulate_s": 0.0, "n_simulated": 0}
+
+
+def test_redraw_replaces_children_without_an_answer_until_all_have_one():
+    coefs = np.arange(60, dtype=float).reshape(6, 10)
+    r = _generation([True, False, True, False, True, True])
+    answers = iter([[False, True], [True]])          # round 1 leaves one child unanswered
+    drawn, rounds = [], []
+
+    def draw(n):
+        drawn.append(n)
+        return np.full((n, 10), -float(len(drawn)))
+
+    def evaluate(children, j):
+        rounds.append(j)
+        return _generation(next(answers))
+
+    out, res = P.redraw_unanswered(coefs, r, draw, evaluate, max_redraws=3)
+    assert drawn == [2, 1] and rounds == [1, 2]
+    assert len(P.unanswered(res["status"], res["source"])) == 0
+    assert int(res["n_redrawn"]) == 3 and res["analytic_s"] == 3.0
+    assert res["redrawn_status"][P.STATUSES.index("integrator")] == 3
+    np.testing.assert_array_equal(out[[0, 2, 4, 5]], coefs[[0, 2, 4, 5]])
+    assert (out[1] == -2.0).all() and (out[3] == -1.0).all()
+    assert len(P.unanswered(r["status"], r["source"])) == 2        # the input is not changed
+
+
+def test_redraw_gives_up_past_max_redraws_or_when_sampling_fails():
+    r = _generation([False, False, True])
+    coefs = np.zeros((3, 10))
+    always_unanswered = lambda children, j: _generation([False] * len(children))  # noqa: E731
+    assert P.redraw_unanswered(coefs, r, lambda n: np.zeros((n, 10)), always_unanswered,
+                               max_redraws=3) is None
+    assert P.redraw_unanswered(coefs, r, lambda n: None, always_unanswered, 10) is None
+    done = P.redraw_unanswered(coefs, _generation([True] * 3), lambda n: None, always_unanswered, 0)
+    assert done is not None and int(done[1]["n_redrawn"]) == 0

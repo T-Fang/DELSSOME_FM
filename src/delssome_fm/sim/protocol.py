@@ -36,6 +36,9 @@ is simulated as the Euler arm would (train_dt, n_dup simulations): the working p
 2026-11-17. FIC children whose w_IE solve fails are invalid, as the original's NaN rate.
 A generation's analytic costs are computed in one batch (sim/linear_batch.py: CPU or GPU,
 architecture.md §7.20); a child the batch defers goes through sim/linear.py alone.
+A training child with no analytic answer at all is simulated (config no_answer: simulate)
+or replaced by new children of the same distribution until every child of the generation
+has one (no_answer: redraw; redraw_unanswered).
 """
 
 from __future__ import annotations
@@ -450,8 +453,9 @@ def model_index(cfg: ProtocolConfig, name: str) -> int:
 
 
 def analytic_costs(ev: Evaluators, vectors: np.ndarray, inputs: TestInputs, seed: list[int],
-                   key: jax.Array) -> dict[str, np.ndarray]:
-    """Costs of children under the working policy: analytic, else simulated (train_dt)."""
+                   key: jax.Array, simulate: bool = True) -> dict[str, np.ndarray]:
+    """Costs of children under the working policy: analytic, else simulated (train_dt). With
+    simulate=False a child without an analytic answer keeps a NaN cost (`unanswered`)."""
     K = len(vectors)
     costs = np.full((K, 3), np.nan)
     status = np.zeros(K, np.int8)
@@ -463,21 +467,62 @@ def analytic_costs(ev: Evaluators, vectors: np.ndarray, inputs: TestInputs, seed
         if np.isfinite(c[i]).all():
             costs[i], source[i] = c[i], SOURCES.index("analytic")
     t1 = time.perf_counter()
-    redo = np.flatnonzero((source != SOURCES.index("analytic"))
-                          & (status != STATUSES.index("fic_unsolved")))
-    if len(redo):
+    redo = unanswered(status, source)
+    if simulate and len(redo):
         c, n_valid, _ = ev.fallback(vectors[redo], inputs, key)
         for r, i in enumerate(redo):
             if n_valid[r]:
                 costs[i], source[i] = c[r], SOURCES.index("simulated")
     return {"cost": costs, "status": status, "source": source, "analytic_s": t1 - t0,
-            "simulate_s": time.perf_counter() - t1, "n_simulated": len(redo)}
+            "simulate_s": time.perf_counter() - t1, "n_simulated": len(redo) if simulate else 0}
+
+
+def unanswered(status: np.ndarray, source: np.ndarray) -> np.ndarray:
+    """Children with no analytic cost that could be simulated (FIC's unsolved w_IE cannot)."""
+    return np.flatnonzero((source != SOURCES.index("analytic"))
+                          & (status != STATUSES.index("fic_unsolved")))
+
+
+def redraw_unanswered(coefs: np.ndarray, r: dict, draw, evaluate, max_redraws: int
+                      ) -> tuple[np.ndarray, dict] | None:
+    """no_answer "redraw": replace every child without an analytic answer by a new child of the
+    same distribution, round after round, until all have one.
+
+    coefs (L, 10) and r (analytic_costs with simulate=False) of a generation; draw(n) -> n new
+    valid children (n, 10) or None (sample's failure); evaluate(children, round) -> their
+    analytic_costs (round 1, 2, ...: distinct random keys). Returns (coefs, r) with the
+    replacements in place of the rejected children, r["n_redrawn"] (replacements drawn) and
+    r["redrawn_status"] (rejected children per status); None if more than max_redraws
+    replacements would be needed or draw fails (the run fails at this generation)."""
+    coefs, r = coefs.copy(), {k: np.array(v, copy=True) for k, v in r.items()}
+    rejected = np.zeros(len(STATUSES), int)
+    n_redrawn, round_ = 0, 0
+    while len(miss := unanswered(r["status"], r["source"])):
+        if n_redrawn + len(miss) > max_redraws:
+            return None
+        new = draw(len(miss))
+        if new is None:
+            return None
+        round_ += 1
+        rejected += np.bincount(r["status"][miss], minlength=len(STATUSES))
+        rr = evaluate(new, round_)
+        coefs[miss] = new
+        for f in ("cost", "status", "source"):
+            r[f][miss] = rr[f]
+        r["analytic_s"] = r["analytic_s"] + rr["analytic_s"]
+        n_redrawn += len(miss)
+    r["n_redrawn"], r["redrawn_status"] = np.array(n_redrawn), rejected
+    return coefs, r
 
 
 def fit(cfg: ProtocolConfig, model: ProtocolModel, ev: Evaluators, design: np.ndarray,
         inputs: dict[str, TestInputs], seed_index: int, log=print) -> dict[str, np.ndarray]:
     """One CMA-ES run on the train group, its validation and test (module docstring)."""
     E, L = cfg.epochs, cfg.population
+    if cfg.no_answer not in ("simulate", "redraw"):
+        raise ValueError(f"no_answer must be 'simulate' or 'redraw', found {cfg.no_answer!r}")
+    if cfg.max_redraws < 0:
+        raise ValueError(f"max_redraws must be >= 0, found {cfg.max_redraws}")
     mi = model_index(cfg, model.name)
     root = jax.random.fold_in(jax.random.fold_in(jax.random.key(cfg.seed), mi), seed_index)
     t_start = time.perf_counter()
@@ -486,7 +531,8 @@ def fit(cfg: ProtocolConfig, model: ProtocolModel, ev: Evaluators, design: np.nd
         s = initial_state(rng.random(3 * design.shape[0] + 1), model, design, cfg.sigma0)
         rec = {"coefs": np.full((E, L, N_COEF), np.nan), "cost": np.full((E, L, 3), np.nan),
                "status": np.zeros((E, L), np.int8), "source": np.zeros((E, L), np.int8),
-               "analytic_s": np.zeros(E), "simulate_s": np.zeros(E), "n_simulated": np.zeros(E, int)}
+               "analytic_s": np.zeros(E), "simulate_s": np.zeros(E), "n_simulated": np.zeros(E, int),
+               "n_redrawn": np.zeros(E, int), "redrawn_status": np.zeros((E, len(STATUSES)), int)}
         failed_at = None
         for k in range(E):
             coefs = sample(s, rng, model, design, L, cfg.max_draws)
@@ -495,13 +541,28 @@ def fit(cfg: ProtocolConfig, model: ProtocolModel, ev: Evaluators, design: np.nd
                 break
             key = jax.random.fold_in(jax.random.fold_in(jax.random.fold_in(
                 root, STAGE["train"]), attempt), k)
-            r = analytic_costs(ev, expand(coefs, design), inputs["train"],
-                               [cfg.seed, mi, seed_index, STAGE["train"], attempt, k], key)
+            seed_k = [cfg.seed, mi, seed_index, STAGE["train"], attempt, k]
+            redraw = cfg.no_answer == "redraw"
+            r = analytic_costs(ev, expand(coefs, design), inputs["train"], seed_k, key,
+                               simulate=not redraw)
+            if redraw:
+                out = redraw_unanswered(
+                    coefs, r, lambda n: sample(s, rng, model, design, n, cfg.max_draws),
+                    lambda c, j: analytic_costs(ev, expand(c, design), inputs["train"],
+                                                [*seed_k, j], key, simulate=False),
+                    cfg.max_redraws)
+                if out is None:
+                    log(f"  generation {k}: more than {cfg.max_redraws} children without an "
+                        f"analytic answer to replace (or sampling failed)")
+                    failed_at = k
+                    break
+                coefs, r = out
             rec["coefs"][k] = coefs
             for f in ("cost", "status", "source"):
                 rec[f][k] = r[f]
-            for f in ("analytic_s", "simulate_s", "n_simulated"):
-                rec[f][k] = r[f]
+            for f in ("analytic_s", "simulate_s", "n_simulated", "n_redrawn", "redrawn_status"):
+                if f in r:
+                    rec[f][k] = r[f]
             chosen = parents(r["cost"], cfg.parents)
             if len(chosen) == 0:
                 failed_at = k
@@ -509,7 +570,8 @@ def fit(cfg: ProtocolConfig, model: ProtocolModel, ev: Evaluators, design: np.nd
             s = update(s, coefs[chosen], r["cost"][chosen].sum(axis=1), k)
             if k % 10 == 0 or k == E - 1:
                 log(f"  epoch {k}: best {r['cost'][chosen[0]].sum():.3f}, simulated "
-                    f"{r['n_simulated']}, sigma {s.sigma:.3g} [{time.perf_counter() - t_start:.0f}s]")
+                    f"{r['n_simulated']}, redrawn {int(r.get('n_redrawn', 0))}, sigma "
+                    f"{s.sigma:.3g} [{time.perf_counter() - t_start:.0f}s]")
         if failed_at is None or failed_at > 0:
             break
         log(f"  attempt {attempt} failed in the first generation: restart")
