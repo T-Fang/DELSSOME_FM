@@ -16,7 +16,10 @@ function pnc_ei_freeview_maps(step, mat_file, out_dir, maps, work_dir)
 %               (<work_dir>/jobs.txt: name, lh annot, rh annot).
 %   'assemble'  per arm: title, lateral views (left | right), colour bar, medial views (the
 %               layout of lifespan_EI combine_FS_surf_map.m) -> <out_dir>/<map>_<arm>.png; the
-%               arms stacked -> <out_dir>/<map>_maps.png.
+%               arms stacked -> <out_dir>/<map>_maps.png. Each medial view is scaled to the width
+%               of the same hemisphere's lateral view: freeview turns the camera about the
+%               scene origin, not the hemisphere's centre, so its medial views come out ~15%
+%               smaller (the shell step renders them at a higher magnification, so this shrinks).
 %
 % Differences from CBIG_pFIC_draw_surface_maps.m: colours are linear in the value over a scale
 % shared by the arms (the original gives each distinct value a colour by its RANK, so the
@@ -88,8 +91,11 @@ for spec = pnc_ei_map_specs(maps)
     for k = 1:numel(arms)
         name = [spec.name '_' arms{k}];
         view = @(v) read_rgb(fullfile(views, [name '_' v '.png']));
-        lateral = hstack(view('lh_lateral'), view('rh_lateral'), 30);
-        medial = hstack(view('lh_medial'), view('rh_medial'), 30);
+        lh_lateral = view('lh_lateral');
+        rh_lateral = view('rh_lateral');
+        lateral = hstack(lh_lateral, rh_lateral, 30);
+        medial = hstack(fit_width(view('lh_medial'), size(lh_lateral, 2)), ...
+                        fit_width(view('rh_medial'), size(rh_lateral, 2)), 30);
         img = vstack_centred({read_rgb(fullfile(views, [name '_title.png'])), lateral, cbar, medial}, 20);
         files{k} = fullfile(out_dir, [name '.png']);
         imwrite(img, files{k});
@@ -192,12 +198,24 @@ img = im2uint8(img(:, :, 1:3));
 end
 
 
-function out = hstack(a, b, pad)
-% left | right with pad white columns, the right image scaled to the left one's height
-if size(b, 1) ~= size(a, 1)
-    b = imresize(b, [size(a, 1), round(size(b, 2) * size(a, 1) / size(b, 1))]);
+function img = fit_width(img, w)
+% scaled (aspect kept) to width w
+img = imresize(img, [round(size(img, 1) * w / size(img, 2)), w]);
 end
-out = cat(2, a, 255 * ones(size(a, 1), pad, 3, 'uint8'), b);
+
+
+function out = hstack(a, b, pad)
+% left | right with pad white columns, both kept at their scale and centred on white at the
+% taller one's height
+h = max(size(a, 1), size(b, 1));
+out = cat(2, pad_height(a, h), 255 * ones(h, pad, 3, 'uint8'), pad_height(b, h));
+end
+
+
+function img = pad_height(img, h)
+top = floor((h - size(img, 1)) / 2);
+img = cat(1, 255 * ones(top, size(img, 2), 3, 'uint8'), img, ...
+          255 * ones(h - size(img, 1) - top, size(img, 2), 3, 'uint8'));
 end
 
 

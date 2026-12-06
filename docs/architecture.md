@@ -1236,17 +1236,18 @@ So in pFIC the E/I map is essentially a monotone re-expression of the fitted w_E
 
 Figures, drawn in MATLAB as the original's (`scripts/pnc_ei_figures.py` exports the report's statistics to `report_data.mat` and runs `scripts/matlab/pnc_ei_plots.m`; output in `outputs/fit_protocol_pnc/report/figures/`):
 - E/I vs age (pFIC figure 4B style) and paired high/low box plots (5C).
-- DK68 maps of the regional age slope, Cohen's d and mean E/I (4C, 5D). They are adapted from lifespan_EI's `vis_DK68_param_with_mask`: inflated fsaverage6, Yeo-7 boundaries, `cool` colour map (flipped for d), black medial wall, silver grey for FDR q >= 0.05.
+- DK68 maps of the regional age slope, Cohen's d and mean E/I (4C, 5D). They are adapted from lifespan_EI's `vis_DK68_param_with_mask`: inflated fsaverage6, Yeo-7 boundaries, `cool` colour map (flipped for d), black medial wall, silver grey for FDR q >= 0.05. Colour scales are shared by the arms, fixed by the user (2026-12-07) for the age slope (-0.08 to -0.03 per year) and Cohen's d (0.54 to 1.08); values outside are drawn in the end colour. That affects 8 regions of the analytic pick's age slopes (down to -0.096), 28 of the 6-ms pick's d (up to 1.33) and 2 of Euler's d. Mean E/I uses the arms' range.
 - Ours vs Euler regional scatter.
 
-The same maps drawn by freeview, as the paper maps (`CBIG_pFIC_draw_surface_maps.m`): `bash scripts/matlab/render_freeview_maps.sh <report_data.mat> <out_dir> [map ...]`, about 5.5 min for all nine (output in `outputs/fit_protocol_pnc/report/figures_freeview/`).
+The same maps drawn by freeview, as the paper maps (`CBIG_pFIC_draw_surface_maps.m`): `bash scripts/matlab/render_freeview_maps.sh <report_data.mat> <out_dir> [map ...]`, 2.7 min for all nine (output in `outputs/fit_protocol_pnc/report/figures_freeview/`).
 - Surface and layout: fsLR-164k very inflated surface, Yeo-7 boundaries two vertices thick, medial wall and boundaries in the surface colour 5,25,5, the original's camera, lateral views above the colour bar and medial views below.
-- Steps: MATLAB writes one annot pair per map and arm (`pnc_ei_freeview_maps.m` 'prepare'), freeview takes the screenshots, MATLAB assembles them ('assemble'). Map definitions are shared with the trisurf maps (`pnc_ei_map_specs.m`, `pnc_ei_map_values.m`).
+- Steps: MATLAB writes one annot pair per map and arm (`pnc_ei_freeview_maps.m` 'prepare', 76 s), freeview takes the 36 screenshots (53 s), and MATLAB assembles them ('assemble', 35 s). Map definitions are shared with the trisurf maps (`pnc_ei_map_specs.m`, `pnc_ei_map_values.m`).
+- Parallel screenshots: each screenshot is its own freeview process, 12 at a time with 2 Mesa threads each, all on one Xvfb. They are pixel-identical to sequential renders (checked on the 6 mean-E/I lateral views). Rendering them one by one took about 3.5 min. Cluster jobs would add queue waits and a MATLAB start per job to a run of under 3 min, and would put X servers on compute nodes.
 - Differences from the original:
   - Colours are linear in the value over the scale the arms share. The original colours each distinct value by its rank, so its two-ended colour bar does not describe the steps in between, and arms cannot share a scale.
   - Regions are projected to fsLR once, not per map.
   - White background: this freeview's default is black, and the paper maps were white (likely from the authors' freeview preferences). The script flood-fills pure black from the image corners. The medial wall is never pure black, so only the background changes.
-  - Screenshots are magnified 3x, with the same framing.
+  - Screenshots are magnified, with the same framing: lateral 3x, medial 4x. Each medial view is then scaled to the width of the same hemisphere's lateral view. At the original camera the medial views come out ~15% smaller, because freeview turns the camera about the scene origin rather than the hemisphere's centre.
 - Display: freeview needs an X server. In the sandbox Xvfb cannot create its unix socket (`/tmp/.X11-unix` is owned by nobody), so it listens on TCP only. Access is limited by an xauth cookie in a private temporary directory, and Xvfb is stopped when the script exits.
 - Environment fixes inside the script:
   - Mesa software OpenGL is forced, because glvnd picks NVIDIA's EGL, which crashes Xvfb on a node without a GPU.
