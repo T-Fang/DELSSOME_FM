@@ -68,9 +68,10 @@ left_ylabel(axs(1), 'mean cortical E/I ratio', 21, -0.17);
 save_fig(f, fullfile(out_dir, 'age_scatter'));
 
 %% cognition: high vs low (figure 5C style)
-f = figure('Visible', 'off', 'Position', [100 100 420 * n 500], 'Color', 'w', ...
-           'DefaultAxesFontSize', 13, 'DefaultAxesTickDir', 'out', 'DefaultAxesLineWidth', 2);
+f = figure('Visible', 'off', 'Position', [100 100 480 * n 620], 'Color', 'w', ...
+           'DefaultAxesFontSize', 19, 'DefaultAxesTickDir', 'out', 'DefaultAxesLineWidth', 2);
 t = tiledlayout(f, 1, n, 'TileSpacing', 'loose', 'Padding', 'loose');
+t.OuterPosition = [0 0 1 0.9];   % room for the three-line titles (boxplot axes ignore them)
 lo_hi = [inf -inf];
 axs = gobjects(n, 1);
 for k = 1:n
@@ -82,20 +83,22 @@ for k = 1:n
     hold on
     lo_hi = [min(lo_hi(1), min(E(:))), max(lo_hi(2), max(E(:)))];
     set(findobj(axs(k), 'LineStyle', '--'), 'LineStyle', '-');
-    set(findobj(axs(k), 'tag', 'Outliers'), 'MarkerEdgeColor', 'black', 'MarkerSize', 5, 'Marker', '+');
+    set(findobj(axs(k), 'tag', 'Outliers'), 'MarkerEdgeColor', 'black', 'MarkerSize', 7, 'Marker', '+');
     set(findobj(axs(k), 'type', 'line'), 'linew', 2);
     for i = 1:size(E, 1)
-        plot([1 2], E(i, :), 'o-', 'color', grey, 'LineWidth', 1.5, 'MarkerEdgeColor', 'r', 'MarkerSize', 5);
+        plot([1 2], E(i, :), 'o-', 'color', grey, 'LineWidth', 1.5, 'MarkerEdgeColor', 'r', 'MarkerSize', 7);
     end
     hold off
-    title({labels{k}, sprintf('paired t = %.2f, p = %s; low > high in %d/%d', A.t_cog, fmt_p(A.p_cog), ...
-           A.low_higher, A.n_cog)}, 'FontWeight', 'normal', 'FontSize', 11, 'Interpreter', 'none');
-    set(axs(k), 'TickDir', 'out', 'LineWidth', 2, 'FontSize', 13, 'Box', 'off');
+    % axes first: setting the axes FontSize afterwards would rescale the labels
+    set(axs(k), 'TickDir', 'out', 'LineWidth', 2, 'FontSize', 19, 'Box', 'off');
+    title({labels{k}, sprintf('paired t = %.2f, p = %s', A.t_cog, fmt_p(A.p_cog)), ...
+           sprintf('low > high in %d/%d pairs', A.low_higher, A.n_cog)}, ...
+          'FontWeight', 'normal', 'FontSize', 18, 'Interpreter', 'none');
     xlim([0.5 2.5]);
 end
 linkaxes(axs, 'y');
 ylim(axs(1), lo_hi + [-0.08 0.08] * diff(lo_hi));
-left_ylabel(axs(1), 'mean cortical E/I ratio');
+left_ylabel(axs(1), 'mean cortical E/I ratio', 21, -0.19);
 save_fig(f, fullfile(out_dir, 'cognition_boxplot'));
 
 %% regional agreement with the reference arm
