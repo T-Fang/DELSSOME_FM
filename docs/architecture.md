@@ -1171,3 +1171,67 @@ Per stage (FIC, chunk 100, 4 surrogates), ms per child: linearisation 1.1, doubl
 Agreement: the same 10-generation runs (seed 2, 4 surrogates) repeated on CPU give identical generation 0 children and statuses. 1 − r and d agree to 1e-13 and KS to ≤ 1.1e-3 (float32 rounding moves FCD values across bin edges). Euler validation costs agree to 5e-6. Validation picks and their Euler test costs are the same (FIC 0.908, MFM 1.494, Hopf 1.901). From generation 1 on the children are no longer bit-identical: rounding-level cost differences change the CMA-ES update, as different random numbers would.
 
 Files: `src/delssome_fm/sim/linear_batch.py`, `src/delssome_fm/sim/protocol.py` (`AnalyticCost.costs`, `BATCH`), `scripts/{fit_protocol,submit_fit_protocol}.py`, `tests/test_linear_batch.py`; benchmark scripts in `outputs/analytic_speed/`.
+
+### 7.21 PNC: the analytic CMA-ES replicates the original pFIC E/I findings (2026-12-07)
+
+The project lead asked whether the analytic CMA-ES (redraw route, 4 surrogates) reproduces the original pFIC findings on PNC: E/I falls with age, and is higher in the low overall-accuracy groups than in the high ones.
+
+**Protocol** (commit 0100d1c; `configs/fit_protocol_pnc.yaml`, `configs/sim_pnc.yaml`, `scripts/fit_protocol_pnc.py`, `scripts/submit_fit_protocol_pnc.py`). It follows the original's `CBIG_CMAES_main_pFIC.py --mode train_val_EI` with its PNC `.ini`:
+- Groups: 29 age groups and 14 high/low overall-accuracy pairs, `input/PNC/...`, each with its own training and validation FC/FCD and SCs.
+- Scans: TR 3 s, 124 frames, FCD window 20.
+- Search: per group, 5 CMA-ES runs of 50 generations with 100 children. The w_EI range comes from the training FC (`protocol.fc_range`, the original's `get_wei_range`). Children whose w_EI SD is below 0.3 are rejected.
+- Validation: each generation's best child is validated by Euler at 6 ms (the original's `dt_validation`). The group's best validated child goes to the E/I step.
+- E/I: 3 simulations at 0.5 ms on `SC_EI`, with S_E and S_I averaged over every step after the 5,000-step warm-up (`protocol.EIRatio`, as `CBIG_pFIC_get_EI.get_EI_ratio`).
+- Our E/I at the linearised network's fixed point is also saved (`protocol.analytic_ei`).
+- Statistics: the original's `analysis_PNC.py` (`scripts/pnc_ei_report.py`). Run on the original's own saved E/I files, it reproduces their recorded numbers exactly.
+
+57 single-CPU jobs ran from worktree `outputs/fit_protocol_pnc/code_0100d1c`, given priority in the queue. Output: `outputs/fit_protocol_pnc/<cohort>/groupNN.npz`; report: `outputs/fit_protocol_pnc/report/report.md` and `pnc_ei.png`.
+
+**Result: both findings replicate.**
+
+| arm | age: r (p), regions (FDR) | cognition: p, regions, pairs low > high | Cohen's d (low − high) |
+|---|---|---|---|
+| ours, simulated E/I (the original's rule) | −0.532 (0.003), 68/68 | 0.0014, 68/68, 12 of 14 | 0.72–1.33 |
+| ours, fixed-point E/I | −0.532 (0.003), 68/68 | 0.0017, 68/68, 11 of 14 | 0.72–1.32 |
+| ours, pick by analytic validation, fixed-point E/I | −0.604 (0.0005), 68/68 | 0.0044, 66/68, 13 of 14 | 0.41–1.01 |
+| original Euler (trial2) | −0.642 (0.0002), 68/68 | 0.0072, 66/68, 11 of 14 | 0.19–1.08 |
+| original DELSSOME (trial3) | −0.628 (0.0003), 68/68 | 0.0074, 66/68, 11 of 14 | 0.54–1.08 |
+| original DELSSOME, network validation (trial4) | −0.547 (0.002), 68/68 | 0.011, 67/68, 11 of 14 | 0.57–0.94 |
+
+Agreement with the original Euler arm. Group-mean E/I over all 57 groups correlates r 0.934 (DELSSOME trials 0.91–0.94). The regional age-slope map correlates r 0.996 (DELSSOME 0.77–0.98). The regional Cohen's d map correlates r 0.73; it is 0.88 with the analytic-validation pick (DELSSOME −0.31 to 0.90).
+
+**Run facts.**
+- Time per group: training median 2,133 s (427 s per run), Euler validation 140 s, E/I 11 s.
+- Redraws: median 5 children per group were redrawn for lack of an analytic answer.
+- The E/I simulations never diverged.
+- 17 of 285 runs failed. In each, the CMA-ES step size grew from 0.2 to 0.9–1.15 in the first 2–16 generations. Then only 0.002–0.005% of draws were valid, mostly because almost none fell inside the group's narrow w_EI range ([3.5, 5] in the oldest groups). So 2 M draws did not yield 100 valid children. This is the original's own rejection rule. Every group kept at least 2 runs.
+
+**The 6-ms validation is uninformative in 10 groups:** age 21 and 23–27, high 12–14, low 13 (the oldest, highest-w_EI groups). Every validated candidate scores above 1.5 under 6-ms Euler (FCD KS ≈ 0.73, FC r ≈ 0), while the analytic cost of the same children on the validation data is 0.55–0.75.
+
+The cause: under the 6-ms step, the simulation from the original's initial state falls into a high-activity state. In group 24, S_E is 0.65–0.70 and S_I 0.40–0.43, against FIC's designed S_E = 0.161, and mean FC is 0.01. At 0.5 ms the same children stay at the designed state (mean FC 0.44, FC r 0.50).
+
+For some of these children the linearised 6-ms map is still stable at the designed state (8 of 12 generation bests in group 24). So this is multistability, which the integrator step triggers, not simply an unstable Euler map. The original's Euler arm trained at 6 ms and so never chose such parameters. Our analytic training never sees the 6-ms simulation.
+
+The E/I is not affected: it is computed at 0.5 ms, where the network stays at the designed state. Our fitted w_EI matches the original's (group 24: mean 3.98 vs 4.00). In these 10 groups the validation pick is close to arbitrary among the generation bests.
+
+Picking by analytic validation instead (`AnalyticPick` in the report script; the E/I read off the fixed point, no new simulation) gives the third row above. Its age effect is closer to the Euler arm's.
+
+Which validation rule this route should use is the project lead's decision. The options are the original's 6-ms Euler, Euler at 0.5 ms (about 12x the steps), or analytic validation (§7.19: unsafe where FIC is multistable at the fine step).
+
+**FIC's E/I is set by w_EI at the fixed point.** pFIC solves w_IE per region so that the network has a fixed point with an excitatory rate of 3 Hz (`sim/fic.py`, as the original):
+- S_E* = 0.1613 in every region;
+- S_I* in region i depends only on w_EI,i (a 1-D root);
+- w_IE absorbs w_EE, G and the SC.
+
+So the fixed-point E/I_i = 0.1613 / S_I*(w_EI,i) is a decreasing function of w_EI alone, with no simulation and no SC. It is valid when that designed point is stable. Stability does depend on the network (Jacobian eigenvalues). When the point is unstable the network settles in a nearby stable state (S_E 5–9% off), which `linear.py` finds by running the noise-free map from the start state.
+
+Checked on the original's saved results (57 groups × 68 regions; the formula uses only the saved chosen parameters; scripts in `outputs/fit_protocol_pnc/diagnosis/`):
+- Formula E/I within 1% of the simulated E/I: 84.0% of regions in the Euler arm (trial2), 92.5% in DELSSOME (trial3).
+- With the stability correction (the settled state): 95.1% and 97.2% within 1%, 99.3% and 99.6% within 5%.
+- The trial2 groups with mismatched regions: 22 of 24 have an unstable designed point (largest eigenvalue +0.004 to +1.3/s, real). The other 2 are stable but slow (decay 0.04–0.06/s), so a 7-min simulation has not settled. In 22 of the original Euler arm's 57 fits, the network does not sit at FIC's designed state.
+- Replacing the simulated E/I with the formula in the original's analysis leaves the findings unchanged. Age r −0.642 becomes −0.642 (trial2), −0.628 becomes −0.629 (trial3). Cognition p 0.0072 becomes 0.0021 (trial2). Age-slope maps correlate 0.98–1.00.
+- Our runs: simulated and fixed-point E/I agree with group-mean r 1.000.
+
+So in pFIC the E/I map is essentially a monotone re-expression of the fitted w_EI map. The age and cognition effects on E/I are effects on w_EI.
+
+Files: `scripts/{fit_protocol_pnc,submit_fit_protocol_pnc,pnc_ei_report}.py`, `configs/{fit_protocol_pnc,sim_pnc}.yaml`, `src/delssome_fm/sim/protocol.py` (`fc_range`, `p2_min_std`, `EIRatio`, `analytic_ei`), `src/delssome_fm/sim/integrate.py` (`state_means`); diagnosis scripts in `outputs/fit_protocol_pnc/diagnosis/`.
