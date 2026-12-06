@@ -9,9 +9,10 @@ function pnc_draw_DK68_surface(values, show, threshold, cmap, fig_title, cbar_la
 % Adapted from lifespan_EI src/lifespan_ei/utils/matlab/surf_map/vis_DK68_param_with_mask.m and
 % CBIG_DrawSurfaceMapsWithBoundary_mod.m (themselves from CBIG's
 % CBIG_mfm_rfMRI_DrawOverlap_WI_Desikan68_Yeo7_fsaverage5 and CBIG_DrawSurfaceMapsWithBoundary,
-% Peng Wang / CBIG, MIT license). Changes: drawn on fsaverage (164k vertices) by default with its
-% own aparc and Yeo2011_7Networks_N1000 annotations, so the network boundary is a thin line as in
-% the original freeview maps (on fsaverage5 it is a band one vertex wide); medial wall black and
+% Peng Wang / CBIG, MIT license). Changes: drawn on fsaverage6 by default with its own aparc and
+% Yeo2011_7Networks_N1000 annotations, so the network boundary is thinner than on fsaverage5
+% (fsaverage's aparc is refused by CBIG's reader; for the paper's own fsLR-164k freeview look use
+% render_freeview_maps.sh); medial wall black and
 % masked regions silver grey (were the same grey); the colour map is an argument (pFIC flips
 % 'cool' for Cohen's d so that cyan is the larger effect in both maps); the colour scale is the
 % given threshold (shared across arms); the figure is invisible and saved with its white margin

@@ -1239,6 +1239,19 @@ Figures, drawn in MATLAB as the original's (`scripts/pnc_ei_figures.py` exports 
 - DK68 maps of the regional age slope, Cohen's d and mean E/I (4C, 5D). They are adapted from lifespan_EI's `vis_DK68_param_with_mask`: inflated fsaverage6, Yeo-7 boundaries, `cool` colour map (flipped for d), black medial wall, silver grey for FDR q >= 0.05.
 - Ours vs Euler regional scatter.
 
-MATLAB draws the maps itself (trisurf) rather than with freeview. freeview needs an X display, and the sandbox cannot open one. Our age slopes are slightly shallower than Euler's under the 6-ms pick (map r 0.996) and slightly steeper at the steep end under the analytic pick (0.991). For Cohen's d, the steepest-declining regions also agree (both cunei; postcentral). Euler's two weakest cognition regions are the cunei (d 0.19/0.20, not FDR-significant). The analytic pick reproduces this (0.41/0.45, not significant). The 6-ms pick does not (0.87/0.90): that is most of its lower d-map agreement (0.73 vs 0.88).
+The same maps drawn by freeview, as the paper maps (`CBIG_pFIC_draw_surface_maps.m`): `bash scripts/matlab/render_freeview_maps.sh <report_data.mat> <out_dir> [map ...]`, about 5.5 min for all nine (output in `outputs/fit_protocol_pnc/report/figures_freeview/`).
+- Surface and layout: fsLR-164k very inflated surface, Yeo-7 boundaries two vertices thick, medial wall and boundaries in the surface colour 5,25,5, the original's camera, lateral views above the colour bar and medial views below.
+- Steps: MATLAB writes one annot pair per map and arm (`pnc_ei_freeview_maps.m` 'prepare'), freeview takes the screenshots, MATLAB assembles them ('assemble'). Map definitions are shared with the trisurf maps (`pnc_ei_map_specs.m`, `pnc_ei_map_values.m`).
+- Differences from the original:
+  - Colours are linear in the value over the scale the arms share. The original colours each distinct value by its rank, so its two-ended colour bar does not describe the steps in between, and arms cannot share a scale.
+  - Regions are projected to fsLR once, not per map.
+  - White background: this freeview's default is black, and the paper maps were white (likely from the authors' freeview preferences). The script flood-fills pure black from the image corners. The medial wall is never pure black, so only the background changes.
+  - Screenshots are magnified 3x, with the same framing.
+- Display: freeview needs an X server. In the sandbox Xvfb cannot create its unix socket (`/tmp/.X11-unix` is owned by nobody), so it listens on TCP only. Access is limited by an xauth cookie in a private temporary directory, and Xvfb is stopped when the script exits.
+- Environment fixes inside the script:
+  - Mesa software OpenGL is forced, because glvnd picks NVIDIA's EGL, which crashes Xvfb on a node without a GPU.
+  - `?h.white_orig` is linked as `?h.white`: freeview 7.4 exits with status 1 when the white surface is missing.
 
-Files: `scripts/{fit_protocol_pnc,submit_fit_protocol_pnc,pnc_ei_report,pnc_ei_figures}.py`, `configs/{fit_protocol_pnc,sim_pnc}.yaml`, `src/delssome_fm/sim/protocol.py` (`fc_range`, `p2_min_std`, `EIRatio`, `analytic_ei`), `src/delssome_fm/sim/integrate.py` (`state_means`); diagnosis scripts in `outputs/fit_protocol_pnc/diagnosis/`.
+Our age slopes are slightly shallower than Euler's under the 6-ms pick (map r 0.996) and slightly steeper at the steep end under the analytic pick (0.991). For Cohen's d, the steepest-declining regions also agree (both cunei; postcentral). Euler's two weakest cognition regions are the cunei (d 0.19/0.20, not FDR-significant). The analytic pick reproduces this (0.41/0.45, not significant). The 6-ms pick does not (0.87/0.90): that is most of its lower d-map agreement (0.73 vs 0.88).
+
+Files: `scripts/{fit_protocol_pnc,submit_fit_protocol_pnc,pnc_ei_report,pnc_ei_figures}.py`, `scripts/matlab/` (`pnc_ei_plots.m`, `render_freeview_maps.sh` and their helpers), `configs/{fit_protocol_pnc,sim_pnc}.yaml`, `src/delssome_fm/sim/protocol.py` (`fc_range`, `p2_min_std`, `EIRatio`, `analytic_ei`), `src/delssome_fm/sim/integrate.py` (`state_means`); diagnosis scripts in `outputs/fit_protocol_pnc/diagnosis/`.

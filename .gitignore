@@ -13,6 +13,7 @@ outputs/
 claude_launch_status.txt
 codex_launch_status.txt
 sandbox_mounts.local
+.claude/settings.local.json
 
 # Editors
 .vscode/

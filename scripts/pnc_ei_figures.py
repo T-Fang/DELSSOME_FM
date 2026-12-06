@@ -7,8 +7,9 @@ boundaries, black medial wall and silver grey for FDR q >= 0.05 (4C, 5D; adapted
 lifespan_EI's vis_DK68_param_with_mask), and the arms' regional effects against the original
 Euler arm.
 
-The maps are drawn by MATLAB itself (trisurf), not by freeview: freeview needs an X display,
-which the sandbox does not allow.
+These maps are drawn by MATLAB itself (trisurf). The freeview versions on the fsLR-164k surface,
+as the paper maps, come from the report_data.mat this writes:
+    bash scripts/matlab/render_freeview_maps.sh <report_data.mat> <out_dir> [map ...]
 
     delssome_fm_train/bin/python scripts/pnc_ei_figures.py [--tag T] [--arms ours_sim ours_apick orig_trial2]
 """

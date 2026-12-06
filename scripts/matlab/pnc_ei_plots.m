@@ -15,7 +15,8 @@ function pnc_ei_plots(mat_file, out_dir)
 %
 % Colour maps as pFIC: 'cool'; for the age slope cyan = steeper decline, for Cohen's d the map is
 % flipped so that cyan = larger effect, for E/I cyan = lower. One colour scale per map type,
-% shared by all arms ([min max] over the arms).
+% shared by all arms ([min max] over the arms). Map definitions: pnc_ei_map_specs.m (shared
+% with the freeview maps of render_freeview_maps.sh).
 %
 % mat_file is written by scripts/pnc_ei_figures.py (statistics from scripts/pnc_ei_report.py:
 % the original analysis_PNC.py's): age (29 x 1), arms and labels (cells), reference, and one
@@ -128,30 +129,16 @@ if any(strcmp(arms, ref)) && ~isempty(others)
     save_fig(f, fullfile(out_dir, 'regional_agreement'));
 end
 
-%% surface maps
-cool_map = cool(256);
-maps = {'age_slope', 'slope', 'q_age', cool_map, 'age slope of E/I (per year)';
-        'cognition_d', 'd', 'q_cog', flipud(cool_map), 'Cohen''s d, low - high';
-        'mean_ei', 'mean_ei', '', cool_map, 'E/I ratio, mean of the 29 age groups'};
-for j = 1:size(maps, 1)
-    allv = [];
-    for k = 1:n
-        allv = [allv; S.(arms{k}).(maps{j, 2})(:)]; %#ok<AGROW>
-    end
-    threshold = [min(allv), max(allv)];
+%% surface maps (map definitions shared with the freeview version: pnc_ei_map_specs.m)
+for spec = pnc_ei_map_specs()
+    [values, show, threshold] = pnc_ei_map_values(S, arms, spec);
     files = cell(n, 1);
     for k = 1:n
-        A = S.(arms{k});
-        if isempty(maps{j, 3})
-            show = true(68, 1);
-        else
-            show = A.(maps{j, 3})(:) < 0.05;
-        end
-        files{k} = fullfile(out_dir, sprintf('%s_%s.png', maps{j, 1}, arms{k}));
-        pnc_draw_DK68_surface(A.(maps{j, 2}), show, threshold, maps{j, 4}, labels{k}, maps{j, 5}, files{k});
+        files{k} = fullfile(out_dir, sprintf('%s_%s.png', spec.name, arms{k}));
+        pnc_draw_DK68_surface(values(:, k), show(:, k), threshold, spec.cmap, labels{k}, spec.label, files{k});
         fprintf('wrote %s\n', files{k});
     end
-    pnc_stack_images(files, fullfile(out_dir, sprintf('%s_maps.png', maps{j, 1})), 40);
+    pnc_stack_images(files, fullfile(out_dir, sprintf('%s_maps.png', spec.name)), 40);
 end
 fprintf('figures in %s\n', out_dir);
 end
