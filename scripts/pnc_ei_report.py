@@ -24,7 +24,6 @@ from pathlib import Path
 
 import matplotlib
 import numpy as np
-import torch
 from scipy import stats
 
 matplotlib.use("Agg")
@@ -49,6 +48,7 @@ def load_orig(trial: int, cohort: str, g: int) -> np.ndarray | None:
     f = ORIG / "params/pFIC_PNC" / sub / "EI_ratio/seed5.pth"
     if not f.is_file():
         return None
+    import torch    # lazy: scripts/pnc_ei_figures.py imports this module's statistics without torch
     return torch.load(f, weights_only=True, map_location="cpu")["ei_ratio"].squeeze().double().numpy()
 
 
@@ -110,7 +110,7 @@ def age_stats(ei: np.ndarray, age: np.ndarray) -> dict:
     res = [stats.linregress(age[ok], ei[ok, i], alternative="less") for i in range(ei.shape[1])]
     slope = np.array([x.slope for x in res])
     q = stats.false_discovery_control(np.array([x.pvalue for x in res]))
-    return {"n": int(ok.sum()), "r": r, "p": p, "sig": int((q < 0.05).sum()), "slope": slope,
+    return {"n": int(ok.sum()), "r": r, "p": p, "sig": int((q < 0.05).sum()), "q": q, "slope": slope,
             "slope_range": (slope.min(), slope.max())}
 
 
@@ -124,7 +124,7 @@ def cog_stats(high: np.ndarray, low: np.ndarray) -> dict:
                                                  for i in range(h.shape[1])]))
     diff = lo - h
     d = diff.mean(axis=0) / diff.std(axis=0)
-    return {"n": int(ok.sum()), "t": t, "p": p, "sig": int((q < 0.05).sum()), "d": d,
+    return {"n": int(ok.sum()), "t": t, "p": p, "sig": int((q < 0.05).sum()), "q": q, "d": d,
             "d_range": (d.min(), d.max()), "low_minus_high": float(diff.mean()),
             "low_higher": int((lo.mean(axis=1) > h.mean(axis=1)).sum())}
 
@@ -213,6 +213,11 @@ def main() -> None:
 
     out = OURS / "report"
     out.mkdir(parents=True, exist_ok=True)
+    # regional E/I of every arm for scripts/pnc_ei_figures.py
+    keys = dict(zip(arms, ["ours_sim", "ours_fp", "ours_apick"] + [f"orig_trial{k}" for k in TRIALS]))
+    np.savez(out / f"report_data{args.tag}.npz", age=age, arms=np.array(list(keys.values())),
+             names=np.array(list(keys)),
+             **{f"{keys[name]}_{c}": v[c] for name, v in arms.items() for c in ("age", "high", "low")})
     fig, ax = plt.subplots(1, 2, figsize=(10, 4))
     for (name, v), col, lab in ((("e", euler), COLOURS[1], "original Euler (trial2)"),
                                 (("o", ours), COLOURS[0], "analytic CMA-ES (ours)")):
@@ -236,7 +241,8 @@ def main() -> None:
         a.spines[["top", "right"]].set_visible(False)
     fig.tight_layout()
     fig.savefig(out / f"pnc_ei{args.tag}.png", dpi=150)
-    md += ["", f"Figure: `{out / f'pnc_ei{args.tag}.png'}`", ""]
+    md += ["", f"Figure: `{out / f'pnc_ei{args.tag}.png'}`; regional arrays: "
+           f"`{out / f'report_data{args.tag}.npz'}` (figures: scripts/pnc_ei_figures.py)", ""]
     text = "\n".join(md)
     (out / f"report{args.tag}.md").write_text(text)
     print(text)
