@@ -8,6 +8,8 @@ function pnc_ei_plots(mat_file, out_dir)
 %                                (figure 4B style), one panel per arm
 %   cognition_boxplot.{png,svg}  high vs low overall accuracy, paired lines (figure 5C style)
 %   regional_agreement.{png,svg} regional age slope and Cohen's d, each arm vs the reference arm
+%   network_boxplot_age_slope.{png,svg}, network_boxplot_cognition_d.{png,svg}   regional values
+%                                by Yeo 7 network (figures 4D, 5E), one panel per arm
 %   age_slope_<arm>.png          regional age slope of E/I (figure 4C), silver grey = FDR q >= 0.05
 %   cognition_d_<arm>.png        regional Cohen's d, low - high (figure 5D), silver grey = FDR q >= 0.05
 %   mean_ei_<arm>.png            regional E/I, mean of the 29 age groups
@@ -142,6 +144,69 @@ if any(strcmp(arms, ref)) && ~isempty(others)
         end
     end
     save_fig(f, fullfile(out_dir, 'regional_agreement'));
+end
+
+%% network box plots (pFIC figures 4D and 5E; CBIG_pFIC_plot_figure_4.m / _5.m)
+% As the original: every region (not only the FDR-significant ones), DK68 padded to Desikan 72,
+% upsampled to fsaverage5 vertices and grouped by Yeo 7 network (CBIG_pFIC_ROI2network), so a
+% region weighs by its vertex count; black boxes at positions 1:0.8:5.8, width 0.5, outliers '+'.
+% One panel per arm, each with its own y range so that its network ordering shows: the range of
+% the whiskers plus the outliers within half that span of them; farther outliers (the cunei's
+% Cohen's d in two arms) are left off the axis and named, with their values, in the panel title.
+pfic = fullfile(getenv('CBIG_CODE_DIR'), 'stable_projects', 'fMRI_dynamics', 'Zhang2024_pFIC', 'util', 'plot');
+if ~exist(fullfile(pfic, 'CBIG_pFIC_ROI2network.m'), 'file')
+    error('pnc_ei_plots: CBIG_pFIC_ROI2network.m not found in %s (CBIG_CODE_DIR)', pfic);
+end
+addpath(pfic);
+networks = {'Som', 'Vis', 'DA', 'VA', 'Lim', 'Control', 'Default'};
+box_maps = {'slope', 'age slope of E/I (per year)', 'network_boxplot_age_slope'; ...
+            'd', 'Cohen''s d, low - high', 'network_boxplot_cognition_d'};
+rows = ceil(n / 2);
+for b = 1:size(box_maps, 1)
+    f = figure('Visible', 'off', 'Position', [100 100 1700 600 * rows], 'Color', 'w');
+    fprintf('%s, network medians (%s):\n', box_maps{b, 3}, strjoin(networks, ' / '));
+    for k = 1:n
+        v = S.(arms{k}).(box_maps{b, 1})(:);
+        if numel(v) ~= 68 || any(~isfinite(v)) || any(v == 0)
+            error('pnc_ei_plots: %s %s needs 68 finite non-zero values (CBIG_pFIC_ROI2network drops zeros)', ...
+                  arms{k}, box_maps{b, 1});
+        end
+        v72 = [0; v(1:3); 0; v(4:34); 0; v(35:37); 0; v(38:68)];
+        na = CBIG_pFIC_ROI2network(v72);
+        if ~isequal(unique(na(:, 1))', 1:7)
+            error('pnc_ei_plots: CBIG_pFIC_ROI2network returned networks %s, expected 1-7', mat2str(unique(na(:, 1))'));
+        end
+        % axes placed by hand: boxplot axes ignore a tiled layout's margins (tick labels clipped)
+        row = floor((k - 1) / 2);
+        ax = axes(f, 'Position', [0.08 + 0.5 * mod(k - 1, 2), 1 - (row + 1 - 0.16) / rows, 0.40, 0.68 / rows]);
+        boxplot(ax, na(:, 2), na(:, 1), 'Colors', 'k', 'Positions', 1:0.8:5.8, 'Widths', 0.5);
+        set(findobj(ax, 'tag', 'Outliers'), 'MarkerEdgeColor', 'black', 'MarkerSize', 7, 'Marker', '+');
+        set(findobj(ax, 'type', 'line'), 'linew', 1.5);
+        set(ax, 'FontSize', 17, 'TickDir', 'out', 'FontWeight', 'bold', 'LineWidth', 2, 'Box', 'off', ...
+            'XTickLabel', networks);
+        whisk = [get(findobj(ax, 'tag', 'Lower Whisker'), 'YData'); get(findobj(ax, 'tag', 'Upper Whisker'), 'YData')];
+        whisk = [whisk{:}];
+        span = max(whisk) - min(whisk);
+        keep = na(:, 2) >= min(whisk) - 0.5 * span & na(:, 2) <= max(whisk) + 0.5 * span;
+        lim = [min(na(keep, 2)), max(na(keep, 2))];
+        ylim(ax, lim + [-0.06 0.06] * diff(lim));
+        note = '';
+        if ~all(keep)
+            off = unique(na(~keep, :), 'rows');   % one row per region (network, value)
+            note = sprintf('off the axis: %s', strjoin(arrayfun(@(i) sprintf('%s %.3g', ...
+                           networks{off(i, 1)}, off(i, 2)), 1:size(off, 1), 'UniformOutput', false), ', '));
+            fprintf('  %s: %d region value(s) %s\n', arms{k}, size(off, 1), note);
+        end
+        title(ax, {labels{k}, note}, 'FontWeight', 'normal', 'FontSize', 17, 'Interpreter', 'none');
+        if mod(k, 2) == 1
+            yl = ylabel(ax, box_maps{b, 2}, 'FontSize', 18, 'FontWeight', 'normal');
+            yl.Units = 'normalized';
+            yl.Position(1) = -0.14;
+        end
+        med = arrayfun(@(i) median(na(na(:, 1) == i, 2)), 1:7);
+        fprintf('  %-55s %s\n', labels{k}, sprintf('%8.4f', med));
+    end
+    save_fig(f, fullfile(out_dir, box_maps{b, 3}));
 end
 
 %% surface maps (map definitions shared with the freeview version: pnc_ei_map_specs.m)
