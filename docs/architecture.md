@@ -1089,13 +1089,15 @@ The original rows are medians over the 50 seeds of each recorded arm, read from 
 |---|---|---|---|
 | analytic, Euler validation | 5,118 / 173 / 24 = 5,317 | 3,563 / 108 / 18 = 3,686 | 2,910 / 444 / 8 = 3,365 |
 | analytic, analytic validation | 5,118 / 40 / 24 = 5,185 | 3,563 / 25 / 18 = 3,605 | 2,910 / 17 / 8 = 2,935 |
+| analytic 1 surrogate, Euler validation | 1,404 / 155 / 23 = 1,582 | 1,664 / 124 / 20 = 1,806 | 1,150 / 442 / 8 = 1,630 |
+| analytic 1 surrogate, analytic validation | 1,404 / 13 / 23 = 1,439 | 1,664 / 11 / 20 = 1,694 | 1,150 / 6 / 8 = 1,164 |
 | DELSSOME (original) | 55 / 1,124 / 1,167 = 2,351 | 42 / 791 / 808 = 1,641 | 53 / 3,871 / 245 = 4,191 |
 | Euler (original) | 89,609 / 856 / 841 = 91,107 | 63,324 / 546 / 588 = 64,397 | 390,170 / 3,772 / 238 = 394,218 |
 
 - **Training phase.** The analytic cost is 17-134x faster than Euler but 55-93x slower than DELSSOME's network.
 - **Validation and test.** Most of the difference here is implementation, not procedure. Our JAX Euler validates 100 candidates in 108-444 s, against 546-3,871 s for the original torch Euler on the same work. Our test takes 8-24 s against 238-1,167 s. Analytic validation takes 17-40 s.
 - **Whole runs, as measured.** DELSSOME is 2.2x faster than the analytic procedures with 4 surrogates for FIC and MFM. The analytic procedures are 1.2-1.4x faster for Hopf, where DELSSOME's torch validation dominates.
-- **One surrogate.** The training phase is 1,404 / 1,664 / 1,150 s, giving whole runs of ~1,600-1,800 s.
+- **One surrogate** (runs `<model>_analytic1_sim`; the user asked for these rows): training 1,404 / 1,664 / 1,150 s, 2.5-3.6x less than with 4; analytic validation also 3x cheaper (13 / 11 / 6 s). Whole runs 1,439-1,806 s: faster than the original DELSSOME run for FIC (1.5x) and Hopf (2.6-3.6x), about equal for MFM. Hopf's training IQR is wide (979-1,919 s) because simulating no-answer children takes 34% of the training phase in the median run (max 93%); with the redraw route it is 1,114 s [1,102-1,136]. Quality cost of 1 surrogate (above): none for FIC, n.s. for MFM, Hopf test +0.031 (p 0.047).
 - **Same simulator (estimate).** If validation and test used our JAX simulator, a DELSSOME run would take 168-505 s, 7-21x less than an analytic run. Its training data (~3,100 / 1,550 / 10,100 CPU-h) would pay off only after ~2,200 / 1,600 / 12,700 runs against 4 surrogates, or ~8,400 / 3,400 / 33,200 against 1 (GPU training of the network not counted). The HCP protocol uses 50 runs per model; PNC used 285.
 - **GPU.** On one H100, 4 surrogates take 0.9-1.5 s per generation after ~2 min compilation (10-generation check runs).
 - **No-answer route.** The training-phase median barely moves between routes. Under the simulate route, simulating Hopf's no-answer children is 21% of the training phase (max 84%); the redraw route replaces those simulations with analytic redraws.
