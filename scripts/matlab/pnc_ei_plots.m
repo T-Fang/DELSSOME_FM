@@ -152,19 +152,35 @@ end
 % upsampled to fsaverage5 vertices and grouped by Yeo 7 network (CBIG_pFIC_ROI2network), so a
 % region weighs by its vertex count; black boxes at positions 1:0.8:5.8, width 0.5, outliers '+'.
 % One panel per arm, each with its own y range so that its network ordering shows: the range of
-% the whiskers plus the outliers within half that span of them; farther outliers (the cunei's
-% Cohen's d in two arms) are left off the axis and named, with their values, in the panel title.
+% the whiskers plus the outliers within half that span of them. Farther outliers (the cunei's
+% Cohen's d in two arms) fall outside the y range, so they are not drawn (the boxes and whiskers
+% still include them); the log names them (DK68 names from the fsaverage5 aparc colour table)
+% with their values. Exported with the whole figure area (axes placed by hand; the default tight
+% crop cut the bold tick labels' lower edge).
 pfic = fullfile(getenv('CBIG_CODE_DIR'), 'stable_projects', 'fMRI_dynamics', 'Zhang2024_pFIC', 'util', 'plot');
 if ~exist(fullfile(pfic, 'CBIG_pFIC_ROI2network.m'), 'file')
     error('pnc_ei_plots: CBIG_pFIC_ROI2network.m not found in %s (CBIG_CODE_DIR)', pfic);
 end
 addpath(pfic);
 networks = {'Som', 'Vis', 'DA', 'VA', 'Lim', 'Control', 'Default'};
-box_maps = {'slope', 'age slope of E/I (per year)', 'network_boxplot_age_slope'; ...
-            'd', 'Cohen''s d, low - high', 'network_boxplot_cognition_d'};
+aparc = CBIG_ReadNCAvgMesh('lh', 'fsaverage5', 'inflated', 'aparc.annot');
+dk = aparc.MARS_ct.struct_names([2:4, 6:36]);   % aparc 1 unknown and 5 corpus callosum: not in DK68
+if numel(dk) ~= 34 || any(ismember(dk, {'unknown', 'corpuscallosum'}))
+    error('pnc_ei_plots: fsaverage5 aparc colour table does not give the 34 DK regions');
+end
+hemi = {'L', 'R'};
+box_maps = {'slope', {'age slope of E/I', '(per year)'}, 'network_boxplot_age_slope'; ...
+            'd', {'Cohen''s d', '(low - high)'}, 'network_boxplot_cognition_d'};
 rows = ceil(n / 2);
+% layout in pixels: panel height, gap between rows (x tick labels + title), top and bottom margins
+ax_h = 470;
+gap = 150;
+top = 80;
+bottom = 80;
+W = 1900;
+H = rows * ax_h + (rows - 1) * gap + top + bottom;
 for b = 1:size(box_maps, 1)
-    f = figure('Visible', 'off', 'Position', [100 100 1700 600 * rows], 'Color', 'w');
+    f = figure('Visible', 'off', 'Position', [100 100 W H], 'Color', 'w');
     fprintf('%s, network medians (%s):\n', box_maps{b, 3}, strjoin(networks, ' / '));
     for k = 1:n
         v = S.(arms{k}).(box_maps{b, 1})(:);
@@ -179,35 +195,39 @@ for b = 1:size(box_maps, 1)
         end
         % axes placed by hand: boxplot axes ignore a tiled layout's margins (tick labels clipped)
         row = floor((k - 1) / 2);
-        ax = axes(f, 'Position', [0.08 + 0.5 * mod(k - 1, 2), 1 - (row + 1 - 0.16) / rows, 0.40, 0.68 / rows]);
+        ax = axes(f, 'Position', [0.115 + 0.48 * mod(k - 1, 2), (bottom + (rows - 1 - row) * (ax_h + gap)) / H, ...
+                                  0.385, ax_h / H]);
         boxplot(ax, na(:, 2), na(:, 1), 'Colors', 'k', 'Positions', 1:0.8:5.8, 'Widths', 0.5);
-        set(findobj(ax, 'tag', 'Outliers'), 'MarkerEdgeColor', 'black', 'MarkerSize', 7, 'Marker', '+');
-        set(findobj(ax, 'type', 'line'), 'linew', 1.5);
-        set(ax, 'FontSize', 17, 'TickDir', 'out', 'FontWeight', 'bold', 'LineWidth', 2, 'Box', 'off', ...
-            'XTickLabel', networks);
+        set(findobj(ax, 'tag', 'Outliers'), 'MarkerEdgeColor', 'black', 'MarkerSize', 9, 'Marker', '+');
+        set(findobj(ax, 'type', 'line'), 'linew', 2);
+        set(ax, 'FontSize', 24, 'TickDir', 'out', 'FontWeight', 'bold', 'LineWidth', 2, 'Box', 'off', ...
+            'XTickLabel', networks, 'XLim', [0.6 6.2]);
         whisk = [get(findobj(ax, 'tag', 'Lower Whisker'), 'YData'); get(findobj(ax, 'tag', 'Upper Whisker'), 'YData')];
         whisk = [whisk{:}];
         span = max(whisk) - min(whisk);
         keep = na(:, 2) >= min(whisk) - 0.5 * span & na(:, 2) <= max(whisk) + 0.5 * span;
         lim = [min(na(keep, 2)), max(na(keep, 2))];
         ylim(ax, lim + [-0.06 0.06] * diff(lim));
-        note = '';
-        if ~all(keep)
-            off = unique(na(~keep, :), 'rows');   % one row per region (network, value)
-            note = sprintf('off the axis: %s', strjoin(arrayfun(@(i) sprintf('%s %.3g', ...
-                           networks{off(i, 1)}, off(i, 2)), 1:size(off, 1), 'UniformOutput', false), ', '));
-            fprintf('  %s: %d region value(s) %s\n', arms{k}, size(off, 1), note);
+        % regions outside the y range (a region's value is on all its vertices, so a region is
+        % either drawn or not): in the log only (user)
+        for side = {'below', v < lim(1); 'above', v > lim(2)}'
+            idx = find(side{2});
+            if ~isempty(idx)
+                fprintf('  %s: not drawn, %s the y range: %s\n', arms{k}, side{1}, strjoin(arrayfun(@(i) ...
+                    sprintf('%s %s %.3f', hemi{1 + (i > 34)}, dk{mod(i - 1, 34) + 1}, v(i)), idx(:)', ...
+                    'UniformOutput', false), ', '));
+            end
         end
-        title(ax, {labels{k}, note}, 'FontWeight', 'normal', 'FontSize', 17, 'Interpreter', 'none');
+        title(ax, labels{k}, 'FontWeight', 'normal', 'FontSize', 23, 'Interpreter', 'none');
         if mod(k, 2) == 1
-            yl = ylabel(ax, box_maps{b, 2}, 'FontSize', 18, 'FontWeight', 'normal');
+            yl = ylabel(ax, box_maps{b, 2}, 'FontSize', 30, 'FontWeight', 'normal');
             yl.Units = 'normalized';
-            yl.Position(1) = -0.14;
+            yl.Position(1) = -0.2;
         end
         med = arrayfun(@(i) median(na(na(:, 1) == i, 2)), 1:7);
         fprintf('  %-55s %s\n', labels{k}, sprintf('%8.4f', med));
     end
-    save_fig(f, fullfile(out_dir, box_maps{b, 3}));
+    save_fig(f, fullfile(out_dir, box_maps{b, 3}), 'figure');
 end
 
 %% surface maps (map definitions shared with the freeview version: pnc_ei_map_specs.m)
@@ -235,8 +255,12 @@ end
 end
 
 
-function save_fig(f, base)
-exportgraphics(f, [base '.png'], 'Resolution', 200, 'BackgroundColor', 'white');
+function save_fig(f, base, padding)
+% padding: exportgraphics 'Padding' ('tight' by default; 'figure' keeps the whole figure area)
+if nargin < 3
+    padding = 'tight';
+end
+exportgraphics(f, [base '.png'], 'Resolution', 200, 'BackgroundColor', 'white', 'Padding', padding);
 print(f, base, '-dsvg');
 close(f);
 fprintf('wrote %s.{png,svg}\n', base);
