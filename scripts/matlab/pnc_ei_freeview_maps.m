@@ -16,7 +16,7 @@ function pnc_ei_freeview_maps(step, mat_file, out_dir, maps, work_dir)
 %               (<work_dir>/jobs.txt: name, lh annot, rh annot).
 %   'assemble'  per arm: title, lateral views (left | right), colour bar, medial views (the
 %               layout of lifespan_EI combine_FS_surf_map.m) -> <out_dir>/<map>_<arm>.png; the
-%               arms stacked -> <out_dir>/<map>_maps.png. Each medial view is scaled to the width
+%               arms in a 2 x 2 grid -> <out_dir>/<map>_maps.png. Each medial view is scaled to the width
 %               of the same hemisphere's lateral view: freeview turns the camera about the
 %               scene origin, not the hemisphere's centre, so its medial views come out ~15%
 %               smaller (the shell step renders them at a higher magnification, so this shrinks).
@@ -103,7 +103,7 @@ for spec = pnc_ei_map_specs(maps)
         imwrite(img, files{k});
         fprintf('wrote %s\n', files{k});
     end
-    pnc_stack_images(files, fullfile(out_dir, [spec.name '_maps.png']), 40);
+    pnc_grid_images(files, fullfile(out_dir, [spec.name '_maps.png']), 2, 40);   % 2 x 2, as the box plots
     fprintf('wrote %s\n', fullfile(out_dir, [spec.name '_maps.png']));
 end
 end

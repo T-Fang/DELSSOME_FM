@@ -14,7 +14,8 @@ function pnc_ei_plots(mat_file, out_dir)
 %   cognition_d_<arm>.png        regional Cohen's d, low - high (figure 5D), silver grey = FDR q >= 0.05
 %   mean_ei_<arm>.png            regional E/I, mean of the 29 age groups
 %   cognition_d_own_<arm>.png    Cohen's d with the analytic arms on their own Q1-Q3 scale
-%   <map>_maps.png               each map's arms stacked
+%   <map>_maps.png               each map's arms in a 2 x 2 grid (pnc_grid_images.m), arm order as
+%                                the box plots
 %
 % Colour maps as pFIC: 'cool'; for the age slope cyan = steeper decline, for Cohen's d the map is
 % flipped so that cyan = larger effect, for E/I cyan = lower. One colour scale per map type,
@@ -219,7 +220,7 @@ for spec = pnc_ei_map_specs()
                               spec.label, files{k}, [], ticks(k, :));
         fprintf('wrote %s\n', files{k});
     end
-    pnc_stack_images(files, fullfile(out_dir, sprintf('%s_maps.png', spec.name)), 40);
+    pnc_grid_images(files, fullfile(out_dir, sprintf('%s_maps.png', spec.name)), 2, 40);   % 2 x 2, as the box plots
 end
 fprintf('figures in %s\n', out_dir);
 end
